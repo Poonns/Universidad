@@ -12,10 +12,16 @@ import signal
 import time
 import uuid
 
-from distributed_config import DEFAULT_LOAD, RunManifest, make_manifest
-from runtime import write_json
+from core.distributed_config import DEFAULT_LOAD, RunManifest, make_manifest
+from core.runtime import write_json
 
 ROOT=Path(__file__).resolve().parent
+
+
+def source_hashes():
+    """Proveniencia de todos los módulos actuales, incluidos los subpaquetes."""
+    paths=[*ROOT.glob('*.py'),*(ROOT/'core').glob('*.py'),*(ROOT/'demo').glob('*.py')]
+    return {str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths)}
 
 
 def command(argv, timeout=60, check=True):
@@ -27,7 +33,11 @@ def command(argv, timeout=60, check=True):
 
 def compose_document(folder, manifest, server_image, generator_image, deadline=600, *, workers=4,
                      server_memory='2g',generator_memory='1g',observe=False,minimum_vm_available_mib=0,
-                     port_range=None):
+                     port_range=None,demo=False,demo_loss=False):
+    if demo_loss and (not demo or manifest.n > 100):
+        raise ValueError('la pérdida controlada exige --demo y N <= 100')
+    if demo and not observe:
+        raise ValueError('la demostración necesita la telemetría existente')
     services={}
     base=dict(user=f'{os.getuid()}:{os.getgid()}',pids_limit=128,
         ulimits=dict(nofile=dict(soft=65536,hard=65536)),networks=['simulation'])
@@ -39,6 +49,8 @@ def compose_document(folder, manifest, server_image, generator_image, deadline=6
                        '--ready-file','/results/ready.json','--result','/results/server.json'])
     if observe:
         server['command']+=['--live-file','/results/live.json','--minimum-vm-available-mib',str(minimum_vm_available_mib)]
+    if demo:
+        server['command'] += ['--demo']
     services['server']=server
     for spec in manifest.generators:
         services[spec.id]=dict(base,image=generator_image,cpus=1,mem_limit=generator_memory,
@@ -49,6 +61,10 @@ def compose_document(folder, manifest, server_image, generator_image, deadline=6
                 '--completion-mode','remote','--result','/results/generator.json'])
         if observe:
             services[spec.id]['command']+=['--observe','--export-samples']
+        if demo:
+            services[spec.id]['command'] += ['--demo']
+        if demo_loss:
+            services[spec.id]['entrypoint'] = ['python3.14t','-u','-m','demo.loss']
         if port_range:
             low,high=map(int,port_range.split())
             if not 1024<=low<high<=65535:
@@ -60,7 +76,8 @@ def compose_document(folder, manifest, server_image, generator_image, deadline=6
 
 def prepare(folder,n,generators=5,deadline=600,server_image='arc-udp-server:final',
             generator_image='arc-udp-generator:final',workers=6,server_memory='2g',generator_memory='4g',
-            observe=False,minimum_vm_available_mib=0,port_range=None,neighbors=25,iterations=5,**load):
+            observe=False,minimum_vm_available_mib=0,port_range=None,neighbors=25,iterations=5,
+            demo=False,demo_loss=False,**load):
     folder=Path(folder).resolve();folder.mkdir(parents=True,exist_ok=False)
     manifest=make_manifest(n,generators,uuid.uuid4().hex,neighbors=neighbors,iterations=iterations,**load)
     write_json(folder/'manifest.json',manifest.document)
@@ -68,7 +85,8 @@ def prepare(folder,n,generators=5,deadline=600,server_image='arc-udp-server:fina
         (folder/name).mkdir()
     doc=compose_document(folder,manifest,server_image,generator_image,deadline,workers=workers,
         server_memory=server_memory,generator_memory=generator_memory,observe=observe,
-        minimum_vm_available_mib=minimum_vm_available_mib,port_range=port_range)
+        minimum_vm_available_mib=minimum_vm_available_mib,port_range=port_range,
+        demo=demo,demo_loss=demo_loss)
     write_json(folder/'compose.yaml',doc)  # JSON es YAML válido para Compose; cero dependencias externas.
     write_json(folder/'config.json',dict(n=n,generators=generators,deadline=deadline,
         server_image=server_image,generator_image=generator_image,host_uid=os.getuid(),
@@ -76,7 +94,11 @@ def prepare(folder,n,generators=5,deadline=600,server_image='arc-udp-server:fina
         minimum_vm_available_mib=minimum_vm_available_mib,
         port_range=port_range,
         manifest_sha256=manifest.digest,load=manifest.document['load'],
-        source_sha256={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in ROOT.glob('*.py')}))
+        source_sha256=source_hashes()))
+    if demo:
+        cfg=read(folder/'config.json')
+        cfg.update(demo=True,controlled_loss=demo_loss)
+        write_json(folder/'config.json',cfg)
     return folder
 
 
@@ -158,13 +180,23 @@ def certify(folder,inspect):
         generator_usage={spec.id:read(folder/spec.id/'usage.json') for spec in m.generators})
 
 
-def run(folder,stop_check=None):
+def _observe(observer, method, *args):
+    """Una avería de la pantalla no puede convertir el protocolo en un fallo."""
+    if observer is not None:
+        try:
+            getattr(observer,method)(*args)
+        except Exception as exc:
+            observer.observation_error=f'{type(exc).__name__}: {exc}'
+
+
+def run(folder,stop_check=None,observer=None):
     """Siempre persiste estado incompleto/final; cleanup no puede ocultar el error original."""
     folder=Path(folder).resolve()
     if (folder/'result.json').exists():raise ValueError('caso ya ejecutado; usar directorio nuevo')
     report=dict(valid=False,stable_for_growth=False,status='running',errors=[],cleanup_errors=[])
     started=time.monotonic();created=False;base=None;services={};names=[];rows=[]
     write_json(folder/'result.json',report)
+    _observe(observer,'tick',folder,0,[])
     def safe_command(argv,**kw):
         try:
             result=command(argv,check=False,**kw)
@@ -193,11 +225,13 @@ def run(folder,stop_check=None):
             if time.monotonic()>until:raise RuntimeError('servidor sin READY')
             time.sleep(.1)
         command(base+['up','-d','--no-deps']+names)
+        _observe(observer,'start',base,names)
         ids=command(base+['ps','-aq']).stdout.split()
         if ids:write_json(folder/'container-inspect-running.json',json.loads(command(['docker','inspect']+ids).stdout))
         while True:
             ids=command(base+['ps','-aq']).stdout.split()
             rows=json.loads(command(['docker','inspect']+ids).stdout) if ids else []
+            _observe(observer,'tick',folder,time.monotonic()-started,rows)
             if len(rows)==len(services) and all(not r['State']['Running'] for r in rows):break
             if any(not r['State']['Running'] and r['State']['ExitCode']!=0 for r in rows):
                 raise RuntimeError('contenedor falló; ver inspect y diagnóstico parcial')
@@ -251,16 +285,22 @@ def run(folder,stop_check=None):
                 'valid' if report['valid'] else 'cancelled' if report.get('cancelled') else 'incomplete')
             report['wall_seconds']=time.monotonic()-started
             write_json(folder/'result.json',report)
-    print(json.dumps(dict(case=folder.name,status=report['status'],valid=report['valid'],
-        errors=report['errors'],wall_seconds=report['wall_seconds']),ensure_ascii=False),flush=True)
+    if observer is None:
+        print(json.dumps(dict(case=folder.name,status=report['status'],valid=report['valid'],
+            errors=report['errors'],wall_seconds=report['wall_seconds']),ensure_ascii=False),flush=True)
     return report
 
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('action',choices=('prepare','run','bench'))
-    p.add_argument('--out',required=True)
-    p.add_argument('--clients',type=int,nargs='+',default=[10000])
+    p.add_argument('action',choices=('prepare','run','bench'),nargs='?')
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--demo',action='store_true')
+    modes.add_argument('--benchmark',action='store_true',help='una ejecución, sin eventos visuales')
+    p.add_argument('--demo-text',action='store_true',help='traza de texto sin ANSI')
+    p.add_argument('--demo-loss',action='store_true',help='prueba separada de pérdida, N <= 100')
+    p.add_argument('--out')
+    p.add_argument('--clients',type=int,nargs='+')
     p.add_argument('--generators',type=int,default=5)
     p.add_argument('--deadline',type=float,default=600)
     p.add_argument('--server-image',default='arc-udp-server:final')
@@ -273,8 +313,27 @@ def main(argv=None):
     p.add_argument('--observe',action='store_true')
     p.add_argument('--minimum-vm-available-mib',type=int,default=0)
     for key,value in DEFAULT_LOAD.items():
-        p.add_argument('--'+key.replace('_','-'),type=int if key.endswith('_window') else float,default=value)
+        p.add_argument('--'+key.replace('_','-'),type=int if key.endswith('_window') else float)
     a=p.parse_args(argv)
+    single=a.demo or a.benchmark
+    if (a.demo_text or a.demo_loss) and not a.demo:
+        p.error('--demo-text y --demo-loss requieren --demo')
+    if single and a.action:
+        p.error('--demo/--benchmark ejecutan un caso; no añadir prepare/run/bench')
+    if not single and (not a.action or not a.out):
+        p.error('prepare/run/bench requieren acción y --out')
+    a.clients=a.clients or ([100] if a.demo else [10000])
+    for key,value in DEFAULT_LOAD.items():
+        if getattr(a,key) is None:
+            setattr(a,key,32000 if single and key=='request_rate' else value)
+    if single:
+        if (len(a.clients)!=1 or a.generators!=5 or a.clients[0]<=0
+                or a.neighbors<1 or a.iterations<1 or a.clients[0]%a.neighbors):
+            p.error('un caso exige N positivo divisible por V y cinco generadores')
+        if a.demo_loss and a.clients[0]>100:
+            p.error('--demo-loss solo admite N <= 100')
+        from demo.ui import single_case
+        return single_case(a)
     def interrupt(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,interrupt)

@@ -13,18 +13,18 @@ import threading
 import time
 import uuid
 
-from protocol import (MSG_ACK, MSG_ERROR, MSG_GROUP_DONE, MSG_GROUP_DONE_ACK,
+from core.protocol import (MSG_ACK, MSG_ERROR, MSG_GROUP_DONE, MSG_GROUP_DONE_ACK,
     MSG_METRICS, MSG_METRICS_ACK, MSG_POSITION, MSG_REGISTER, MSG_START, MSG_START_ACK,
     ProtocolError, decode_message, encode_message, identifier, message)
-from runtime import Counters, add_common_arguments, configure_socket, default_server_result, policy_from, write_json
-from server import SimulationServer
-from parallel_runtime import ControlInbox, LinuxSampler, Notice, Routes, require_runtime, runtime_probe, udp_sockets
-from protocol import GENERATOR_REQUESTS
-from distributed_config import RunManifest
-from remote_control import GeneratorInbox, RemoteNotice, RemoteRun
+from core.runtime import Counters, add_common_arguments, configure_socket, default_server_result, policy_from, write_json
+from core.registration import RegistrationState
+from core.parallel_runtime import ControlInbox, LinuxSampler, Notice, Routes, require_runtime, runtime_probe, udp_sockets
+from core.protocol import GENERATOR_REQUESTS
+from core.distributed_config import RunManifest
+from core.remote_control import GeneratorInbox, RemoteNotice, RemoteRun
 
 
-class RegistrationServer(SimulationServer):
+class RegistrationServer(RegistrationState):
     """Estado mutable de protocolo con un único propietario: loop del worker 0."""
     def __init__(self, worker, **config):
         super().__init__(**config)
@@ -203,6 +203,7 @@ class Worker:
         self.socket_last = {}
         self.buffers = {}
         self.probe = None
+        self.demo_reuseport = None
         self.thread = threading.Thread(target=self.run, name=f'arc-udp-{index}', daemon=False)
 
     def run(self):
@@ -234,6 +235,8 @@ class Worker:
                     mean_seconds=self.grant_lag_sum/self.grants_applied if self.grants_applied else None,
                     maximum_seconds=self.grant_lag_max, over_initial_rto=self.grant_lag_over_rto),
                 'runtime': self.probe}
+            if self.runtime.demo:
+                self.result['reuseport_enabled'] = self.demo_reuseport
             self.finished.set()
 
     async def serve(self):
@@ -247,6 +250,8 @@ class Worker:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            if self.runtime.demo:
+                self.demo_reuseport = bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT))
             sock.setblocking(False)
             address = (self.runtime.config['host'], self.runtime.config['port']) if self.index == 0 else self.runtime.address
             sock.bind(address)
@@ -523,9 +528,9 @@ class ParallelServer:
                  deadline=120, control_rate=2000, receive_buffer=256*1024, send_buffer=256*1024,
                  result_path=None, ready_path=None, defer_capacity=1024,
                  enforce_runtime=True, transport_wrapper=None, manifest=None, terminal_linger=None,
-                 minimum_vm_available_mib=0, live_path=None):
-        from protocol import validate_configuration
-        from runtime import RetryPolicy, positive
+                 minimum_vm_available_mib=0, live_path=None, demo=False):
+        from core.protocol import validate_configuration
+        from core.runtime import RetryPolicy, positive
         validate_configuration(num_clients, neighbors_per_group, total_iterations)
         if manifest and (num_clients, neighbors_per_group, total_iterations, session_id) != (
                 manifest.n, manifest.v, manifest.i, manifest.session):
@@ -535,6 +540,7 @@ class ParallelServer:
         if minimum_vm_available_mib<0:
             raise ValueError('mínimo de RAM disponible no puede ser negativo')
         self.live_path=live_path
+        self.demo = demo
         if workers not in (1, 2, 4, 6, 8):
             raise ValueError('workers debe ser 1, 2, 4, 6 u 8')
         if not hasattr(socket, 'SO_REUSEPORT'):
@@ -622,9 +628,19 @@ class ParallelServer:
                 else:
                     memory_low_since=None
                 if self.live_path and now-last_live>=1:
-                    write_json(self.live_path,dict(at=now,vm=sampler.latest_vm,
+                    live = dict(at=now,vm=sampler.latest_vm,
                         workers=[w.observation for w in self.workers if w.observation],
-                        sockets=sampler.socket_max))
+                        sockets=sampler.socket_max)
+                    if self.demo:
+                        sample = sampler.samples[-1]
+                        live['demo'] = dict(rss_kib=sample['rss_kib'],
+                            cpu_percent=sum(sample['thread_cpu_percent'].values())
+                                if sample['thread_cpu_percent'] else None,
+                            architecture=[dict(worker=w.index, pid=os.getpid(),
+                                native_thread_id=w.native_id, loop_id=id(w.loop), socket_inode=w.inode,
+                                reuseport_enabled=w.demo_reuseport, gil_enabled=w.probe['gil_enabled'])
+                                for w in self.workers if w.ready.is_set()])
+                    write_json(self.live_path, live)
                     last_live=now
                 if self.protocol_done.is_set():
                     remote = self.workers[0].server.remote
@@ -725,6 +741,7 @@ def parse_args(argv=None):
     parser.add_argument('--manifest', help='manifiesto global estático; habilita cierre remoto')
     parser.add_argument('--minimum-vm-available-mib',type=int,default=0)
     parser.add_argument('--live-file')
+    parser.add_argument('--demo', action='store_true', help='exportar observación del supervisor')
     parser.set_defaults(clients=None, neighbors=None, iterations=None)
     return parser.parse_args(argv)
 
@@ -748,7 +765,7 @@ def main(argv=None):
             receive_buffer=args.receive_buffer, send_buffer=args.send_buffer,
             result_path=args.result or default_server_result(session), ready_path=args.ready_file,
             defer_capacity=args.defer_capacity,minimum_vm_available_mib=args.minimum_vm_available_mib,
-            live_path=args.live_file)
+            live_path=args.live_file, demo=args.demo)
         previous = {}
         for signum in (signal.SIGINT, signal.SIGTERM):
             previous[signum] = signal.signal(signum, lambda *_: instance.abort('señal de parada'))

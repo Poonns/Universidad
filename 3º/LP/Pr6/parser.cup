@@ -1,0 +1,212 @@
+import java_cup.runtime.*;
+import java.io.*;
+import java.util.*;
+
+action code {:
+    // Informacion que viaja junto con cada "expr" reducida: donde vive su valor
+    // en memoria, y una representacion en texto (solo para comentarios legibles).
+    public static class ExprInfo {
+        public String loc;
+        public String texto;
+        public ExprInfo(String loc, String texto) { this.loc = loc; this.texto = texto; }
+    }
+
+    public static Hashtable<String, Boolean> tablaSimbolos = new Hashtable<String, Boolean>();
+    public static LinkedHashMap<Integer, Integer> constantes = new LinkedHashMap<Integer, Integer>();
+    public static StringBuilder codigo = new StringBuilder();
+    public static int contadorTemp = 0;
+    public static final int MAX_TEMPORALES = 64;
+
+    public static void definir(String nombre) {
+        tablaSimbolos.put(nombre, true);
+    }
+
+    public static void comprobarDefinido(String nombre, int linea) {
+        if (!tablaSimbolos.containsKey(nombre)) {
+            System.err.println("Error en linea " + linea + ": la variable '" + nombre + "' no ha sido definida");
+            definir(nombre); // se declara a 0 para que el ensamblador generado siga siendo valido
+        }
+    }
+
+    public static int obtenerOffsetConstante(int valor) {
+        if (!constantes.containsKey(valor)) {
+            constantes.put(valor, constantes.size() * 4);
+        }
+        return constantes.get(valor);
+    }
+
+    // Reserva un nuevo slot en la zona "temp" (nunca se reutiliza dentro del
+    // mismo programa, asi evitamos que una subexpresion anidada pise el
+    // resultado de otra que todavia esta pendiente de usarse).
+    public static String nuevoTemporal() {
+        if (contadorTemp >= MAX_TEMPORALES) {
+            System.err.println("Aviso: se ha superado el numero de temporales disponibles (" + MAX_TEMPORALES + ")");
+        }
+        String loc = "temp+" + (contadorTemp * 4);
+        contadorTemp++;
+        return loc;
+    }
+
+    public static ExprInfo combinar(ExprInfo e1, ExprInfo e2, String op, String simbolo) {
+        codigo.append("    lw   $t1, ").append(e1.loc).append("\n");
+        codigo.append("    lw   $t2, ").append(e2.loc).append("\n");
+        if (op.equals("div")) {
+            codigo.append("    div  $t1, $t2\n");
+            codigo.append("    mflo $t0\n");
+        } else {
+            codigo.append("    ").append(op).append("  $t0, $t1, $t2  # operacion aritmetica\n");
+        }
+        String loc = nuevoTemporal();
+        codigo.append("    sw   $t0, ").append(loc).append("\n");
+        return new ExprInfo(loc, "(" + e1.texto + " " + simbolo + " " + e2.texto + ")");
+    }
+
+    public static ExprInfo negar(ExprInfo e) {
+        codigo.append("    lw   $t0, ").append(e.loc).append("\n");
+        codigo.append("    sub  $t0, $zero, $t0  # menos unario\n");
+        String loc = nuevoTemporal();
+        codigo.append("    sw   $t0, ").append(loc).append("\n");
+        return new ExprInfo(loc, "-" + e.texto);
+    }
+
+    public static void generarLeer(String nombre) {
+        codigo.append("    # leer valor para ").append(nombre).append("\n");
+        codigo.append("    li   $v0, 5  # cargar la llamada de lectura en v0\n");
+        codigo.append("    syscall      # hacer la llamada al sistema\n");
+        codigo.append("    sw   $v0, var_").append(nombre).append("\n");
+    }
+
+    public static void generarMostrar(String nombre) {
+        codigo.append("    # Mostrar el valor de ").append(nombre).append(" en la consola\n");
+        codigo.append("    lw   $a0, var_").append(nombre).append("  # cargar en a0\n");
+        codigo.append("    li   $v0, 1  # cargar la llamada de escritura en v0\n");
+        codigo.append("    syscall      # hacer la llamada al sistema\n");
+    }
+
+    public static void generarAsignacion(String nombre, ExprInfo e) {
+        codigo.append("    # ").append(nombre).append(" <- ").append(e.texto).append("\n");
+        codigo.append("    lw   $t0, ").append(e.loc).append("\n");
+        codigo.append("    sw   $t0, var_").append(nombre).append("\n");
+    }
+
+    public static void imprimirCodigoCompleto() {
+        StringBuilder out = new StringBuilder();
+        out.append(".text\n");
+        out.append("main:\n");
+        out.append(codigo);
+        out.append("    li   $v0, 10  # codigo de salida\n");
+        out.append("    syscall\n");
+        out.append("# DATA AREA\n");
+        out.append(".data\n");
+        for (String var : tablaSimbolos.keySet()) {
+            out.append("var_").append(var).append(": .word 0  # Reserva para variable ").append(var).append("\n");
+        }
+        if (!constantes.isEmpty()) {
+            out.append("constants:  # Reserva ").append(constantes.size() * 4).append(" bytes para ").append(constantes.size()).append(" constantes\n");
+            for (Integer valor : constantes.keySet()) {
+                out.append("    .word ").append(valor).append("  # Reserva para constante ").append(valor).append("\n");
+            }
+        }
+        out.append("temp: .space 256  # 64 temporales de 4 bytes\n");
+        System.out.print(out.toString());
+    }
+:};
+
+parser code {:
+    public static void main(String[] arg){
+        if (arg.length!=1)
+          System.out.println("Debe dar el nombre del fichero de entrada como parametro");
+        else
+        {
+            String fileName=arg[0];
+            LexicalAnalyzerMIPS miAnalizadorLexico=null;
+            parser parserObj=null;
+            Symbol x=null;
+
+            try{
+              miAnalizadorLexico =
+                new LexicalAnalyzerMIPS(new InputStreamReader(new FileInputStream(fileName)));
+
+            } catch (IOException e){
+              System.err.println("Fichero de entrada \""+fileName+"\" no encontrado");
+              System.exit(0);
+            }
+            try{
+                parserObj = new parser(miAnalizadorLexico);
+                x=parserObj.parse();
+                CUP$parser$actions.imprimirCodigoCompleto();
+            } catch (Exception e) {
+                e.printStackTrace(System.err);
+                System.exit(0);
+            }
+        } // end else
+    }
+
+    public void syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis en la linea " + (s.left + 1));
+    }
+
+    public void unrecovered_syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis irrecuperable en la linea " + (s.left + 1));
+        System.exit(1);
+    }
+:};
+
+/* Terminales */
+terminal LEER, MOSTRAR, PYC, ASIGNA, SUMA, RESTA, MULT, DIVI, PARABRE, PARCIERRA, UMINUS;
+terminal String ID;
+terminal Integer NUM;
+
+/* No terminales */
+non terminal programa, listaInstrucciones;
+non terminal String instruccion;
+non terminal CUP$parser$actions.ExprInfo expr;
+
+precedence left SUMA, RESTA;
+precedence left MULT, DIVI;
+precedence left UMINUS;
+
+/* Gramatica */
+
+programa ::= listaInstrucciones
+           ;
+
+listaInstrucciones ::= listaInstrucciones instruccion
+                      | instruccion
+                      ;
+
+instruccion ::= LEER ID:nombre PYC
+                {: definir(nombre); generarLeer(nombre); RESULT = nombre; :}
+              |
+                MOSTRAR ID:nombre PYC
+                {: comprobarDefinido(nombre, nombreleft + 1); generarMostrar(nombre); RESULT = nombre; :}
+              |
+                ID:nombre ASIGNA expr:e PYC
+                {: generarAsignacion(nombre, e); definir(nombre); RESULT = nombre; :}
+              ;
+
+expr ::= expr:e1 SUMA expr:e2
+         {: RESULT = combinar(e1, e2, "add", "+"); :}
+       |
+         expr:e1 RESTA expr:e2
+         {: RESULT = combinar(e1, e2, "sub", "-"); :}
+       |
+         expr:e1 MULT expr:e2
+         {: RESULT = combinar(e1, e2, "mul", "*"); :}
+       |
+         expr:e1 DIVI expr:e2
+         {: RESULT = combinar(e1, e2, "div", "/"); :}
+       |
+         RESTA expr:e
+         {: RESULT = negar(e); :}
+         %prec UMINUS
+       |
+         PARABRE expr:e PARCIERRA
+         {: RESULT = e; :}
+       |
+         ID:nombre
+         {: comprobarDefinido(nombre, nombreleft + 1); RESULT = new CUP$parser$actions.ExprInfo("var_" + nombre, nombre); :}
+       |
+         NUM:valor
+         {: RESULT = new CUP$parser$actions.ExprInfo("constants+" + obtenerOffsetConstante(valor), String.valueOf(valor)); :}
+       ;

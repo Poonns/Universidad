@@ -263,11 +263,7 @@ func (p *Packet) validateShape() error {
 
 // Encode writes one canonical v1 datagram into caller-owned storage. On error it
 // writes nothing. dst must have sufficient length (not merely capacity).
-<<<<<<< HEAD
 func Encode(dst []byte, p *Packet) (int, error) {
-=======
-func Encode(dst []byte, p *Packet) (int, error) { //codifica 
->>>>>>> d0a63e964b1bc5d624bd67e84f926dc5c6416ddd
 	if err := p.validateShape(); err != nil {
 		return 0, err
 	}
@@ -333,11 +329,7 @@ func Decode(src []byte) (Packet, error) {
 	if binary.BigEndian.Uint32(src[60:64]) != 0 {
 		return Packet{}, ErrReserved
 	}
-<<<<<<< HEAD
 	p := Packet{Header: Header{
-=======
-	p := Packet{Header: Header{ //unpack 
->>>>>>> d0a63e964b1bc5d624bd67e84f926dc5c6416ddd
 		Type:              t,
 		Flags:             binary.BigEndian.Uint16(src[6:8]),
 		RunID:             binary.BigEndian.Uint64(src[8:16]),
@@ -351,11 +343,7 @@ func Decode(src []byte) (Packet, error) {
 		RegistrationNonce: binary.BigEndian.Uint64(src[48:56]),
 		RetryCounter:      binary.BigEndian.Uint16(src[56:58]),
 	}}
-<<<<<<< HEAD
 	switch t {
-=======
-	switch t { //en base al tipo decido que decodifico
->>>>>>> d0a63e964b1bc5d624bd67e84f926dc5c6416ddd
 	case POSITION, RETRY_POSITION:
 		p.Position = PositionPayload{
 			math.Float32frombits(binary.BigEndian.Uint32(src[64:68])),

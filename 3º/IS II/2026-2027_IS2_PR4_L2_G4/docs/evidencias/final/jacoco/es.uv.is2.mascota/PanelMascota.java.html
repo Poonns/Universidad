@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PanelMascota.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">mascota</a> &gt; <a href="index.source.html" class="el_package">es.uv.is2.mascota</a> &gt; <span class="el_source">PanelMascota.java</span></div><h1>PanelMascota.java</h1><pre class="source lang-java linenums">package es.uv.is2.mascota;
+
+import java.awt.*;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+
+/** Interfaz de la mascota y sus servicios. */
+public class PanelMascota extends JPanel {
+    private final Mascota mascota;
+    private final ServicioHistorial historial;
+<span class="fc" id="L11">    private final JLabel nombre = new JLabel(&quot;&quot;, SwingConstants.CENTER);</span>
+<span class="fc" id="L12">    private final JLabel comidas = new JLabel(&quot;&quot;, SwingConstants.CENTER);</span>
+<span class="fc" id="L13">    private final JLabel estado = new JLabel(&quot;Elige una acción para cuidar a tu mascota.&quot;);</span>
+<span class="fc" id="L14">    private final JLabel resumen = new JLabel(&quot; &quot;);</span>
+<span class="fc" id="L15">    private final JProgressBar hambre = barra(&quot;hambre&quot;, new Color(218, 140, 79));</span>
+<span class="fc" id="L16">    private final JProgressBar energia = barra(&quot;energia&quot;, new Color(77, 151, 148));</span>
+<span class="fc" id="L17">    private final JProgressBar felicidad = barra(&quot;felicidad&quot;, new Color(158, 131, 192));</span>
+<span class="fc" id="L18">    private final DefaultListModel&lt;String&gt; eventos = new DefaultListModel&lt;&gt;();</span>
+<span class="fc" id="L19">    private final JComboBox&lt;String&gt; filtro = new JComboBox&lt;&gt;(new String[]{&quot;Todas&quot;, &quot;Alimentar&quot;, &quot;Jugar&quot;, &quot;Descansar&quot;, &quot;Renombrar&quot;, &quot;Cambiar color&quot;});</span>
+    private final DibujoMascota dibujo;
+
+<span class="fc" id="L22">    public PanelMascota(Mascota mascota, RegistroAcciones registro) {</span>
+<span class="fc" id="L23">        this.mascota = mascota; this.historial = new ServicioHistorial(registro);</span>
+<span class="fc" id="L24">        var control = new ControladorMascota(mascota, registro);</span>
+<span class="fc" id="L25">        var alimentacion = new ServicioAlimentacion(mascota);</span>
+<span class="fc" id="L26">        var juego = new ServicioJuego(mascota);</span>
+<span class="fc" id="L27">        var descanso = new ServicioDescanso(mascota);</span>
+<span class="fc" id="L28">        var aspecto = new ServicioAspecto(mascota);</span>
+<span class="fc" id="L29">        dibujo = new DibujoMascota(mascota);</span>
+<span class="fc" id="L30">        setLayout(new BorderLayout(18, 16)); setBorder(new EmptyBorder(22, 24, 20, 24));</span>
+<span class="fc" id="L31">        setBackground(new Color(246, 248, 245)); setPreferredSize(new Dimension(1000, 680));</span>
+<span class="fc" id="L32">        JLabel titulo = new JLabel(&quot;Mi mascota&quot;); titulo.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 30));</span>
+<span class="fc" id="L33">        JLabel subtitulo = new JLabel(&quot;Cuida a tu compañera · cada botón, una acción · sin prisas ni temporizadores&quot;);</span>
+<span class="fc" id="L34">        JPanel cabecera = bloque(new GridLayout(2, 1, 0, 5)); cabecera.add(titulo); cabecera.add(subtitulo); add(cabecera, BorderLayout.NORTH);</span>
+<span class="fc" id="L35">        JPanel cuerpo = bloque(new GridLayout(1, 2, 24, 0)); add(cuerpo, BorderLayout.CENTER);</span>
+<span class="fc" id="L36">        JPanel ficha = bloque(new BorderLayout(0, 8)); cuerpo.add(ficha);</span>
+<span class="fc" id="L37">        nombre.setName(&quot;nombreVisible&quot;); nombre.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 23)); ficha.add(nombre, BorderLayout.NORTH);</span>
+<span class="fc" id="L38">        JPanel retrato = bloque(new BorderLayout()); retrato.add(dibujo, BorderLayout.CENTER); retrato.add(comidas, BorderLayout.SOUTH); ficha.add(retrato, BorderLayout.CENTER);</span>
+<span class="fc" id="L39">        JPanel niveles = bloque(new GridLayout(6, 1, 0, 4));</span>
+<span class="fc" id="L40">        niveles.add(new JLabel(&quot;Hambre · menos es mejor&quot;)); niveles.add(hambre);</span>
+<span class="fc" id="L41">        niveles.add(new JLabel(&quot;Energía&quot;)); niveles.add(energia);</span>
+<span class="fc" id="L42">        niveles.add(new JLabel(&quot;Felicidad&quot;)); niveles.add(felicidad); ficha.add(niveles, BorderLayout.SOUTH);</span>
+<span class="fc" id="L43">        JPanel diario = bloque(new BorderLayout(0, 10)); cuerpo.add(diario);</span>
+<span class="fc" id="L44">        JPanel encabezado = bloque(new BorderLayout(8, 0)); encabezado.add(new JLabel(&quot;Historial de la sesión&quot;), BorderLayout.WEST);</span>
+<span class="fc" id="L45">        filtro.setName(&quot;filtro&quot;); encabezado.add(filtro, BorderLayout.EAST); diario.add(encabezado, BorderLayout.NORTH);</span>
+<span class="fc" id="L46">        JList&lt;String&gt; lista = new JList&lt;&gt;(eventos); lista.setName(&quot;historial&quot;); lista.setFixedCellHeight(28);</span>
+<span class="fc" id="L47">        diario.add(new JScrollPane(lista), BorderLayout.CENTER);</span>
+<span class="fc" id="L48">        JPanel pieHistorial = bloque(new GridLayout(2, 1, 0, 5)); pieHistorial.add(resumen);</span>
+<span class="pc" id="L49">        pieHistorial.add(boton(&quot;Vaciar historial&quot;, () -&gt; ejecutarVista(() -&gt; historial.vaciar(), &quot;Historial vaciado.&quot;)));</span>
+<span class="fc" id="L50">        diario.add(pieHistorial, BorderLayout.SOUTH);</span>
+<span class="fc" id="L51">        JPanel pie = bloque(new GridLayout(3, 1, 0, 9)); add(pie, BorderLayout.SOUTH);</span>
+<span class="fc" id="L52">        JPanel acciones = bloque(new GridLayout(1, 3, 10, 0)); pie.add(acciones);</span>
+<span class="pc" id="L53">        acciones.add(boton(&quot;Alimentar&quot;, () -&gt; accion(control, Accion.ALIMENTAR, alimentacion::alimentar)));</span>
+<span class="fc" id="L54">        acciones.add(boton(&quot;Jugar&quot;, () -&gt; accion(control, Accion.JUGAR, juego::jugar)));</span>
+<span class="fc" id="L55">        acciones.add(boton(&quot;Descansar&quot;, () -&gt; accion(control, Accion.DESCANSAR, descanso::descansar)));</span>
+<span class="fc" id="L56">        JPanel personalizar = bloque(new FlowLayout(FlowLayout.LEFT, 8, 0)); pie.add(personalizar);</span>
+<span class="fc" id="L57">        JTextField entrada = new JTextField(mascota.getNombre(), 10); entrada.setName(&quot;nombre&quot;);</span>
+<span class="fc" id="L58">        personalizar.add(new JLabel(&quot;Nombre:&quot;)); personalizar.add(entrada);</span>
+<span class="fc" id="L59">        personalizar.add(boton(&quot;Renombrar&quot;, () -&gt; accion(control, Accion.RENOMBRAR, () -&gt; aspecto.renombrar(entrada.getText()))));</span>
+<span class="fc" id="L60">        JComboBox&lt;ColorMascota&gt; colores = new JComboBox&lt;&gt;(ColorMascota.values()); colores.setName(&quot;color&quot;); colores.setSelectedItem(mascota.getColor());</span>
+<span class="fc" id="L61">        personalizar.add(colores);</span>
+<span class="pc" id="L62">        personalizar.add(boton(&quot;Cambiar color&quot;, () -&gt; accion(control, Accion.CAMBIAR_COLOR, () -&gt; aspecto.cambiarColor((ColorMascota) colores.getSelectedItem()))));</span>
+<span class="pc" id="L63">        estado.setName(&quot;estado&quot;); pie.add(estado); filtro.addActionListener(e -&gt; refrescarHistorial()); refrescar();</span>
+<span class="fc" id="L64">    }</span>
+<span class="fc" id="L65">    private static JPanel bloque(LayoutManager layout) { JPanel p = new JPanel(layout); p.setOpaque(false); return p; }</span>
+    private static JProgressBar barra(String nombre, Color color) {
+<span class="fc" id="L67">        var b = new JProgressBar(0, 100); b.setName(nombre); b.setStringPainted(true); b.setForeground(color); return b;</span>
+    }
+    private static JButton boton(String texto, Runnable operacion) {
+<span class="fc" id="L70">        JButton b = new JButton(texto); b.setName(texto); b.addActionListener(e -&gt; operacion.run()); return b;</span>
+    }
+    private void accion(ControladorMascota control, Accion accion, Runnable operacion) {
+<span class="fc" id="L73">        ejecutarVista(() -&gt; control.ejecutar(accion, operacion), &quot;Acción realizada: &quot; + accion);</span>
+<span class="fc" id="L74">    }</span>
+    private void ejecutarVista(Runnable operacion, String mensaje) {
+<span class="fc" id="L76">        try { operacion.run(); estado.setText(mensaje); }</span>
+<span class="nc" id="L77">        catch (FuncionalidadPendienteException e) { estado.setText(e.getMessage()); }</span>
+<span class="pc" id="L78">        catch (IllegalArgumentException e) { estado.setText(&quot;No se puede: &quot; + e.getMessage()); }</span>
+<span class="fc" id="L79">        refrescar();</span>
+<span class="fc" id="L80">    }</span>
+    public void refrescar() {
+<span class="fc" id="L82">        nombre.setText(mascota.getNombre()); comidas.setText(&quot;Comidas recibidas: &quot; + mascota.getComidas());</span>
+<span class="fc" id="L83">        hambre.setValue(mascota.getHambre()); energia.setValue(mascota.getEnergia()); felicidad.setValue(mascota.getFelicidad());</span>
+<span class="fc" id="L84">        dibujo.repaint(); refrescarHistorial();</span>
+<span class="fc" id="L85">    }</span>
+    private void refrescarHistorial() {
+<span class="fc" id="L87">        eventos.clear();</span>
+        try {
+<span class="pc bpc" id="L89" title="1 of 2 branches missed.">            Accion seleccion = filtro.getSelectedIndex() == 0 ? null : Accion.values()[filtro.getSelectedIndex() - 1];</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            for (Evento e : historial.listar(seleccion)) eventos.addElement(e.toString());</span>
+<span class="fc" id="L91">            ResumenHistorial r = historial.resumen();</span>
+<span class="fc" id="L92">            resumen.setText(&quot;&lt;html&gt;Total: &quot; + r.total() + &quot; · Comidas: &quot; + r.comidas()</span>
+<span class="fc" id="L93">                + &quot; · Juegos: &quot; + r.juegos() + &quot;&lt;br&gt;Descansos: &quot; + r.descansos()</span>
+<span class="fc" id="L94">                + &quot; · Cambios de aspecto: &quot; + r.cambiosAspecto() + &quot;&lt;/html&gt;&quot;);</span>
+<span class="nc" id="L95">        } catch (FuncionalidadPendienteException e) {</span>
+<span class="nc" id="L96">            eventos.addElement(&quot;F5 pendiente: aquí aparecerán las acciones.&quot;); resumen.setText(&quot;Resumen pendiente&quot;);</span>
+<span class="fc" id="L97">        }</span>
+<span class="fc" id="L98">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

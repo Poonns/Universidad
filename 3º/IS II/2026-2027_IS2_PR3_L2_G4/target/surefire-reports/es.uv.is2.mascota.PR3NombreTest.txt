@@ -1,0 +1,13 @@
+-------------------------------------------------------------------------------
+Test set: es.uv.is2.mascota.PR3NombreTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 1, Skipped: 0, Time elapsed: 0.001 s <<< FAILURE! -- in es.uv.is2.mascota.PR3NombreTest
+es.uv.is2.mascota.PR3NombreTest.nombreRechazado -- Time elapsed: 0 s <<< ERROR!
+java.lang.IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+	at es.uv.is2.mascota.Mascota.cambiarNombre(Mascota.java:63)
+	at es.uv.is2.mascota.ServicioAspecto.renombrar(ServicioAspecto.java:13)
+	at es.uv.is2.mascota.PR3NombreTest.nombreRechazado(PR3NombreTest.java:14)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
+

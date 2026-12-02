@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Evento.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">mascota</a> &gt; <a href="index.source.html" class="el_package">es.uv.is2.mascota</a> &gt; <span class="el_source">Evento.java</span></div><h1>Evento.java</h1><pre class="source lang-java linenums">package es.uv.is2.mascota;
+
+/** Fotografía inmutable posterior a la acción, sin referencias al modelo mutable. */
+<span class="fc" id="L4">public record Evento(int numero, Accion accion, String nombre, ColorMascota color,</span>
+                     int hambre, int energia, int felicidad) {
+    @Override public String toString() {
+<span class="fc" id="L7">        return &quot;#&quot; + numero + &quot; · &quot; + accion + &quot; · &quot; + nombre + &quot; · &quot; + color</span>
+            + &quot; | H &quot; + hambre + &quot; / E &quot; + energia + &quot; / F &quot; + felicidad;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

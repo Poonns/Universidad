@@ -1,0 +1,103 @@
+import java_cup.runtime.*;
+import java.io.*;
+import java.util.*;
+
+action code {:
+    // Tabla de símbolos: nombre de variable -> definida
+    public static Hashtable<String, Boolean> tablaSimbolos = new Hashtable<String, Boolean>();
+
+    public static void definir(String nombre) {
+        tablaSimbolos.put(nombre, true);
+    }
+
+    public static void comprobarDefinido(String nombre, int linea) {
+        if (!tablaSimbolos.containsKey(nombre)) {
+            System.out.println("Error en linea " + linea + ": la variable '" + nombre + "' no ha sido definida");
+        }
+    }
+:};
+
+parser code {:
+    public static void main(String[] arg){
+        if (arg.length!=1)
+          System.out.println("Debe dar el nombre del fichero de entrada como parámetro");
+        else
+        {
+            String fileName=arg[0];
+            LexicalAnalyzerMIPS miAnalizadorLexico=null;
+            parser parserObj=null;
+            Symbol x=null;
+
+            try{
+              miAnalizadorLexico =
+                new LexicalAnalyzerMIPS(new InputStreamReader(new FileInputStream(fileName)));
+
+            } catch (IOException e){
+              System.err.println("Fichero de entrada \""+fileName+"\" no encontrado");
+              System.exit(0);
+            }
+            try{
+                parserObj = new parser(miAnalizadorLexico);
+                x=parserObj.parse();
+            } catch (Exception e) {
+                e.printStackTrace(System.err);
+                System.exit(0);
+            }
+        } // end else
+    }
+
+    // Se llama cuando CUP detecta una construcción sintácticamente incorrecta
+    public void syntax_error(Symbol s) {
+        System.out.println("Error de sintaxis en la linea " + (s.left + 1));
+    }
+
+    public void unrecovered_syntax_error(Symbol s) {
+        System.out.println("Error de sintaxis irrecuperable en la linea " + (s.left + 1));
+        System.exit(1);
+    }
+:};
+
+/* Terminales */
+terminal LEER, MOSTRAR, PYC, ASIGNA, SUMA, RESTA, MULT, DIVI;
+terminal String ID;
+terminal Integer NUM;
+
+/* No terminales */
+non terminal programa, listaInstrucciones, instruccion;
+non terminal expr;
+
+precedence left SUMA, RESTA;
+precedence left MULT, DIVI;
+
+/* Gramática */
+
+programa ::= listaInstrucciones
+           ;
+
+listaInstrucciones ::= listaInstrucciones instruccion
+                      | instruccion
+                      ;
+
+instruccion ::= LEER ID:nombre PYC
+                {: definir(nombre); :}
+              |
+                MOSTRAR ID:nombre PYC
+                {: comprobarDefinido(nombre, nombreleft + 1); :}
+              |
+                ID:nombre ASIGNA expr PYC
+                {: definir(nombre); :}
+              ;
+
+expr ::= expr SUMA expr
+       |
+         expr RESTA expr
+       |
+         expr MULT expr
+       |
+         expr DIVI expr
+       |
+         ID:nombre
+         {: comprobarDefinido(nombre, nombreleft + 1); :}
+       |
+         NUM
+       ;

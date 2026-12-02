@@ -1,0 +1,6 @@
+projectKey=is2-pr4-mascota
+serverUrl=http://localhost:9000
+serverVersion=26.10.0.133078
+dashboardUrl=http://localhost:9000/dashboard?id=is2-pr4-mascota
+ceTaskId=a0fd4088-93ed-4d45-b3a9-b0783e3b3309
+ceTaskUrl=http://localhost:9000/api/ce/task?id=a0fd4088-93ed-4d45-b3a9-b0783e3b3309

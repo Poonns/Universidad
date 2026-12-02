@@ -1,0 +1,5 @@
+target/
+**/target/
+datos/
+*.class
+.DS_Store

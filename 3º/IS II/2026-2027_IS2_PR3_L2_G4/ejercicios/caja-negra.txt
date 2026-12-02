@@ -1,0 +1,119 @@
+CASO D1 ACCION JUGAR ENTRADA 50/50/50
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=60 energia=30 felicidad=65 color=Miel comidas=0
+
+CASO D2 ACCION JUGAR ENTRADA 81/50/50
+ANTES nombre=Luna hambre=81 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=81 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO D3 ACCION JUGAR ENTRADA 50/19/50
+ANTES nombre=Luna hambre=50 energia=19 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=50 energia=19 felicidad=50 color=Miel comidas=0
+
+CASO D4 ACCION JUGAR ENTRADA 81/19/50
+ANTES nombre=Luna hambre=81 energia=19 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=81 energia=19 felicidad=50 color=Miel comidas=0
+
+CASO L1 ACCION JUGAR ENTRADA 79/50/50
+ANTES nombre=Luna hambre=79 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=89 energia=30 felicidad=65 color=Miel comidas=0
+
+CASO L2 ACCION JUGAR ENTRADA 80/50/50
+ANTES nombre=Luna hambre=80 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=90 energia=30 felicidad=65 color=Miel comidas=0
+
+CASO L3 ACCION JUGAR ENTRADA 81/50/50
+ANTES nombre=Luna hambre=81 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=81 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO L4 ACCION JUGAR ENTRADA 50/19/50
+ANTES nombre=Luna hambre=50 energia=19 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=50 energia=19 felicidad=50 color=Miel comidas=0
+
+CASO L5 ACCION JUGAR ENTRADA 50/20/50
+ANTES nombre=Luna hambre=50 energia=20 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=50 energia=20 felicidad=50 color=Miel comidas=0
+
+CASO L6 ACCION JUGAR ENTRADA 50/21/50
+ANTES nombre=Luna hambre=50 energia=21 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=60 energia=1 felicidad=65 color=Miel comidas=0
+
+CASO L7 ACCION JUGAR ENTRADA 80/20/50
+ANTES nombre=Luna hambre=80 energia=20 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=80 energia=20 felicidad=50 color=Miel comidas=0
+
+CASO N1 ACCION RENOMBRAR ENTRADA null
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+DESPUES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N2 ACCION RENOMBRAR ENTRADA []
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+DESPUES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N3 ACCION RENOMBRAR ENTRADA [   ]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+DESPUES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N4 ACCION RENOMBRAR ENTRADA [a]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=a hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N5 ACCION RENOMBRAR ENTRADA [aaaaaaaaaaaaaaaaaaaa]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=aaaaaaaaaaaaaaaaaaaa hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N6 ACCION RENOMBRAR ENTRADA [aaaaaaaaaaaaaaaaaaaaa]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+DESPUES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N7 ACCION RENOMBRAR ENTRADA [ Nube ]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Nube hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO N8 ACCION RENOMBRAR ENTRADA [ aaaaaaaaaaaaaaaaaaaa ]
+ANTES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: El nombre debe tener entre 1 y 20 caracteres.
+DESPUES nombre=Luna hambre=50 energia=50 felicidad=50 color=Miel comidas=0
+
+CASO T1 ACCION JUGAR ENTRADA Transicion
+ANTES nombre=Luna hambre=50 energia=40 felicidad=50 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+PUEDE_JUGAR false
+
+CASO T2 ACCION JUGAR ENTRADA Transicion
+ANTES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+PUEDE_JUGAR false
+
+CASO T3 ACCION JUGAR ENTRADA Transicion
+ANTES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+RESULTADO rechazada; IllegalArgumentException: Para jugar necesita hambre de 80 o menos y energía de 20 o más.
+DESPUES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+PUEDE_JUGAR false
+
+CASO T4 ACCION DESCANSAR ENTRADA Transicion
+ANTES nombre=Luna hambre=60 energia=20 felicidad=65 color=Miel comidas=0
+RESULTADO aceptada
+DESPUES nombre=Luna hambre=65 energia=50 felicidad=65 color=Miel comidas=0
+PUEDE_JUGAR true
+

@@ -1,0 +1,182 @@
+import java_cup.runtime.*;
+import java.io.*;
+import java.util.*;
+
+action code {:
+    public static Hashtable<String, Boolean> tablaSimbolos = new Hashtable<String, Boolean>();
+    public static LinkedHashMap<Integer, Integer> constantes = new LinkedHashMap<Integer, Integer>();
+    public static ArrayList<String> temporales = new ArrayList<String>();
+    public static StringBuilder codigo = new StringBuilder();
+    public static int contadorTemp = 0;
+
+    public static void definir(String nombre) {
+        tablaSimbolos.put(nombre, true);
+    }
+
+    public static void comprobarDefinido(String nombre, int linea) {
+        if (!tablaSimbolos.containsKey(nombre)) {
+            System.err.println("Error en linea " + linea + ": la variable '" + nombre + "' no ha sido definida");
+            // Se declara igualmente (a 0) para que el ensamblador generado siga siendo valido
+            definir(nombre);
+        }
+    }
+
+    public static int obtenerOffsetConstante(int valor) {
+        if (!constantes.containsKey(valor)) {
+            constantes.put(valor, constantes.size() * 4);
+        }
+        return constantes.get(valor);
+    }
+
+    public static String nuevoTemporal() {
+        String nombre = "temp" + (contadorTemp++);
+        temporales.add(nombre);
+        return nombre;
+    }
+
+    // Genera lw/lw/<op>/sw para una operacion binaria y devuelve donde queda el resultado
+    public static String combinar(String loc1, String loc2, String op) {
+        codigo.append("    lw   $t1, ").append(loc1).append("\n");
+        codigo.append("    lw   $t2, ").append(loc2).append("\n");
+        if (op.equals("div")) {
+            codigo.append("    div  $t1, $t2\n");
+            codigo.append("    mflo $t0\n");
+        } else {
+            codigo.append("    ").append(op).append("  $t0, $t1, $t2\n");
+        }
+        String temp = nuevoTemporal();
+        codigo.append("    sw   $t0, ").append(temp).append("\n\n");
+        return temp;
+    }
+
+    public static void generarLeer(String nombre) {
+        codigo.append("    li   $v0, 5\n");
+        codigo.append("    syscall\n");
+        codigo.append("    sw   $v0, var_").append(nombre).append("\n\n");
+    }
+
+    public static void generarMostrar(String nombre) {
+        codigo.append("    lw   $a0, var_").append(nombre).append("\n");
+        codigo.append("    li   $v0, 1\n");
+        codigo.append("    syscall\n\n");
+    }
+
+    public static void generarAsignacion(String nombre, String loc) {
+        codigo.append("    lw   $t0, ").append(loc).append("\n");
+        codigo.append("    sw   $t0, var_").append(nombre).append("\n\n");
+    }
+
+    public static void imprimirCodigoCompleto() {
+        StringBuilder out = new StringBuilder();
+        out.append(".text\n");
+        out.append("main:\n");
+        out.append(codigo);
+        out.append("    li   $v0, 10\n");
+        out.append("    syscall\n");
+        out.append(".data\n");
+        for (String var : tablaSimbolos.keySet()) {
+            out.append("var_").append(var).append(": .word 0\n");
+        }
+        for (String temp : temporales) {
+            out.append(temp).append(": .word 0\n");
+        }
+        if (!constantes.isEmpty()) {
+            out.append("constants:\n");
+            for (Integer valor : constantes.keySet()) {
+                out.append("    .word ").append(valor).append("\n");
+            }
+        }
+        System.out.print(out.toString());
+    }
+:};
+
+parser code {:
+    public static void main(String[] arg){
+        if (arg.length!=1)
+          System.out.println("Debe dar el nombre del fichero de entrada como parámetro");
+        else
+        {
+            String fileName=arg[0];
+            LexicalAnalyzerMIPS miAnalizadorLexico=null;
+            parser parserObj=null;
+            Symbol x=null;
+
+            try{
+              miAnalizadorLexico =
+                new LexicalAnalyzerMIPS(new InputStreamReader(new FileInputStream(fileName)));
+
+            } catch (IOException e){
+              System.err.println("Fichero de entrada \""+fileName+"\" no encontrado");
+              System.exit(0);
+            }
+            try{
+                parserObj = new parser(miAnalizadorLexico);
+                x=parserObj.parse();
+                CUP$parser$actions.imprimirCodigoCompleto();
+            } catch (Exception e) {
+                e.printStackTrace(System.err);
+                System.exit(0);
+            }
+        } // end else
+    }
+
+    public void syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis en la linea " + (s.left + 1));
+    }
+
+    public void unrecovered_syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis irrecuperable en la linea " + (s.left + 1));
+        System.exit(1);
+    }
+:};
+
+/* Terminales */
+terminal LEER, MOSTRAR, PYC, ASIGNA, SUMA, RESTA, MULT, DIVI;
+terminal String ID;
+terminal Integer NUM;
+
+/* No terminales, ahora con tipo String: el "sitio" (memoria) donde queda el valor */
+non terminal programa, listaInstrucciones;
+non terminal String instruccion;
+non terminal String expr;
+
+precedence left SUMA, RESTA;
+precedence left MULT, DIVI;
+
+/* Gramática */
+
+programa ::= listaInstrucciones
+           ;
+
+listaInstrucciones ::= listaInstrucciones instruccion
+                      | instruccion
+                      ;
+
+instruccion ::= LEER ID:nombre PYC
+                {: definir(nombre); generarLeer(nombre); RESULT = nombre; :}
+              |
+                MOSTRAR ID:nombre PYC
+                {: comprobarDefinido(nombre, nombreleft + 1); generarMostrar(nombre); RESULT = nombre; :}
+              |
+                ID:nombre ASIGNA expr:e PYC
+                {: generarAsignacion(nombre, e); definir(nombre); RESULT = nombre; :}
+              ;
+
+expr ::= expr:e1 SUMA expr:e2
+         {: RESULT = combinar(e1, e2, "add"); :}
+       |
+         expr:e1 RESTA expr:e2
+         {: RESULT = combinar(e1, e2, "sub"); :}
+       |
+         expr:e1 MULT expr:e2
+         {: RESULT = combinar(e1, e2, "mul"); :}
+       |
+         expr:e1 DIVI expr:e2
+         {: RESULT = combinar(e1, e2, "div"); :}
+       |
+         ID:nombre
+         {: comprobarDefinido(nombre, nombreleft + 1); RESULT = "var_" + nombre; :}
+       |
+         NUM:valor
+         {: RESULT = "constants+" + obtenerOffsetConstante(valor); :}
+       ;

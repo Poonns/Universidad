@@ -10,12 +10,12 @@ import signal
 import statistics
 import time
 
-from lab import command,prepare,read,run,ROOT
+from lab import command,prepare,read,run,ROOT,source_hashes
 import subprocess
 import sys
 import re
-from observability import vm_memory
-from runtime import percentiles,write_json
+from core.observability import vm_memory
+from core.runtime import percentiles,write_json
 
 
 
@@ -155,7 +155,7 @@ def read_image(tag):
 
 
 def environment(image):
-    probe='import json;from pathlib import Path;from observability import vm_memory;print(json.dumps(dict(vm=vm_memory(),ports=Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split(),rmem_max=Path("/proc/sys/net/core/rmem_max").read_text(),wmem_max=Path("/proc/sys/net/core/wmem_max").read_text())))'
+    probe='import json;from pathlib import Path;from core.observability import vm_memory;print(json.dumps(dict(vm=vm_memory(),ports=Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split(),rmem_max=Path("/proc/sys/net/core/rmem_max").read_text(),wmem_max=Path("/proc/sys/net/core/wmem_max").read_text())))'
     data=json.loads(command(['docker','run','--rm','--entrypoint','python3.14t',image,'-c',probe]).stdout)
     info=json.loads(command(['docker','info','--format','{{json .}}']).stdout)
     data['docker']={k:info[k] for k in ('NCPU','MemTotal','ServerVersion','KernelVersion','Architecture')}
@@ -213,7 +213,7 @@ class ResourceGuard(SustainedLossGuard):
         return reason
 
 
-def summary_lines(rows,tests='consultar resultados/validacion/tests-*.log'):
+def summary_lines(rows,tests='no incluidos en la distribución de ejecución'):
     valid=[r for r in rows if r['valid']]
     if not valid:return ['Tests: '+tests,'Resultado: INCOMPLETO; ninguna ejecución válida en esta campaña.']
     maximum=max(r['n'] for r in valid)
@@ -243,14 +243,14 @@ def campaign(args):
     out=Path(args.out).resolve();out.mkdir(parents=True,exist_ok=False)
     rows=[];status=dict(status='running',valid=False,rows=rows,not_executed=[],errors=[])
     write_json(out/'summary.json',status)
-    history=read(ROOT/'resultados/referencia.json') or []
+    history=read(ROOT/'core/capacity.json') or []
     try:
         images=dict(server_image=read_image(args.server_image),generator_image=read_image(args.generator_image))
         write_json(out/'methodology.json',dict(images=images,workers=[6,8],clients=args.clients,repetitions=args.repeats,
             quota_cpu_server=6,quota_cpu_each_generator=1,server_memory='2g',generator_memory='4g',
             request_rate=32000,position_window=64,registration_rate=2000,registration_window=64,retry_rate=100,
             control_rate=2000,rto=.25,max_rto=2,max_attempts=8,jitter=.2,deadline=600,
-            source_sha256={p.name:__import__('hashlib').sha256(p.read_bytes()).hexdigest() for p in ROOT.glob('*.py')}))
+            source_sha256=source_hashes()))
         for index,n in enumerate(args.clients):
             env=environment(images['server_image']);host=host_memory()
             port_range='10240 65535' if math.ceil(n/5)+128>28232 else None

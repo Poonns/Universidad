@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # CPython estable, código fuente y checksum oficiales; no requiere imagen «t» implícita.
 FROM debian:bookworm-slim AS build
 ARG PYTHON_VERSION=3.14.10
@@ -28,39 +27,14 @@ RUN python3.14t -c 'import asyncio,json,socket,sys,sysconfig; assert sysconfig.g
 FROM runtime AS application
 WORKDIR /app
 COPY *.py ./
-COPY tests/ ./tests/
+COPY core/ ./core/
+COPY demo/ ./demo/
 
 FROM application AS generator
 ENV PYTHON_GIL=1
-ENTRYPOINT ["python3.14t", "-u", "generator_profile.py"]
+ENTRYPOINT ["python3.14t", "-u", "-m", "core.generator_profile"]
 
 FROM application AS server
 EXPOSE 8888/udp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["python3.14t", "-u", "server_parallel.py"]
-=======
-FROM python:3.12-slim
-
-# Prevent Python from writing .pyc files and keep stdout/stderr unbuffered for real-time logs
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
-
-WORKDIR /app
-
-# Install basic networking utilities for diagnosis and troubleshooting
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    iproute2 \
-    net-tools \
-    iputils-ping \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy application files
-COPY . .
-
-# Expose default UDP simulation port
-EXPOSE 8888/udp
-
-# Bind to 0.0.0.0 so external machines can reach the container through the host
-ENTRYPOINT ["python3", "server.py"]
-CMD ["--host", "0.0.0.0", "--port", "8888"]
->>>>>>> d0a63e964b1bc5d624bd67e84f926dc5c6416ddd

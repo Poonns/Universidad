@@ -1,184 +1,74 @@
-# Protocolo UDP definitivo
+# Protocolo UDP de RAC
 
-Implementación Python de `udp/`. El flujo académico se mantiene: REGISTRO → esperar N registros → INICIO → I ciclos POSICION/ACK → METRICAS → comprobación y cierre. El servidor es la autoridad de identidades y grupos. No hay TCP, ACK entre vecinos directos ni una barrera global entre iteraciones. [ARQUITECTURA](ARQUITECTURA.md) contiene ejecución y concurrencia; [CAMBIOS_UDP](CAMBIOS_UDP.md) recoge correcciones y pruebas.
+Contrato de `core/protocol.py` y de la implementación actual. El flujo es REGISTRO → esperar N registros → INICIO → I iteraciones POSICION/ACK → METRICAS → comprobación y cierre. El transporte es UDP con ARQ, no TCP; no hay una barrera global entre iteraciones. La ejecución se describe en [ARQUITECTURA.md](ARQUITECTURA.md).
 
-## Datagramas e identidad
+## Formato e identidad
 
-Cada datagrama contiene exactamente un objeto JSON UTF-8, versión1, máximo8192 bytes. No existe framing TCP ni cabecera binaria. Envelope real:
+Cada datagrama contiene exactamente un objeto JSON UTF-8, versión 1, máximo 8192 bytes:
 
 ```json
 {"version":1,"sesion":"run-001","tipo":"ACK","origen":2,"grupo":1,"datos":{"destino":1,"iteracion":3}}
 ```
 
-`sesion` identifica la ejecución global. `instancia` es un identificador nuevo del proceso S, incluso si se reutilizase una sesión por error. Cada G tiene `generador`, nonce de control y SHA-256 del manifiesto. Cada cliente posee un token de registro estable; tras REGISTRO_ACK obtiene `cliente_id` y `grupo_id`. No puede considerar registrado un ID deducido localmente.
+`sesion` identifica la simulación y `instancia` distingue cada arranque del servidor. Los identificadores admiten 1–64 caracteres ASCII alfanuméricos, guion y guion bajo. Cada generador dispone de ID, nonce de control, secuencia y SHA-256 del manifiesto; cada cliente tiene un token de registro estable.
 
-Los identificadores admiten 1..64 caracteres ASCII alfanuméricos, guion y guion bajo. Se rechazan mensajes truncados, JSON mal formado, versión/tipo desconocidos, tipos incorrectos —incluido bool donde se exige int— y números no finitos. La validación de estado añade sesión, endpoint registrado, grupo, destino, instancia y rango1..I. Un dato bien formado puede ser inválido en un estado determinado.
+N/V/I son positivos y N es múltiplo de V. V incluye al propio cliente; cada operación espera V−1 vecinos. El servidor asigna IDs según el orden real de registro y grupo `1 + (ID−1)//V`, sin afinidad por generador. El cliente acepta identidad y grupo solo al recibir REGISTRO_ACK válido. La telemetría utiliza ese grupo asignado, sin reconstruirlo por su cuenta.
 
-N, V e I son enteros positivos; N debe ser divisible por V. Grupo de ID c: `1 + (c−1)//V`. V incluye al propio cliente y hay V−1 vecinos. Con V=1 se envía la posición y se completa sin esperar vecinos inexistentes.
+Se rechazan datagramas truncados, JSON inválido, versión/tipo desconocidos, números no finitos y tipos incorrectos, incluido bool como entero. La validación de estado exige sesión, endpoint, identidad, grupo, destino, instancia e iteración correctos.
 
 ## Registro e inicio
 
-| Mensaje | Datos significativos |
+| Mensaje | Datos y garantía |
 |---|---|
-| GENERADOR_HOLA / ACK | generador, nonce, manifiesto, secuencia; solicitud N/V/I/Nlocal; respuesta instancia y endpoint observado |
-| REGISTRO | token, generador, num_clientes=N global, num_vecinos=V, total_iteraciones=I; origen/grupo cero |
-| REGISTRO_ACK | cliente_id, grupo_id, N/V/I, token e instancia |
-| INICIO | destino, token e instancia |
-| INICIO_ACK | origen/grupo registrados e instancia |
+| GENERADOR_HOLA / GENERADOR_HOLA_ACK | ID G, nonce, secuencia, SHA del manifiesto y N/V/I/N local; respuesta con instancia y endpoint observado. |
+| REGISTRO | Token, generador, N global, V e I; origen/grupo cero. |
+| REGISTRO_ACK | ID y grupo asignados, N/V/I, token e instancia. |
+| INICIO / INICIO_ACK | Destino/token/instancia y confirmación del cliente registrado. |
 
-N local determina cuántos clientes crea un G; no cambia N global enviado al servidor. El manifiesto exige IDs G únicos, suma exacta de N locales y presupuestos locales que sumen el global. No impone afinidad de grupos por generador.
+El manifiesto valida IDs G únicos, suma exacta de N locales y coherencia de parámetros/presupuestos. Cada G crea solo N local, pero solicita registro usando N global. `(generador, token)` identifica una solicitud idempotente: repetirla conserva el ID y endpoint, sin consumir otro cupo.
 
-El registro se deduplica por `(generador, token)`, conservando el mismo endpoint. Repetir la solicitud no consume otro ID. Intentar cambiar el endpoint o registrar más clientes que el cupo se rechaza. Si INICIO adelanta a REGISTRO_ACK, C lo retiene y comprueba después la identidad, en vez de declararse iniciado sin registro confirmado.
+Solo worker 0 recibe inicialmente. Con todos los registros, publica rutas inmutables y espera readiness de todos los workers antes de INICIO. Después, cualquier worker puede contestar registros repetidos con la misma identidad. Los receptores conservan la autorización del envío real de INICIO por cliente; los avisos de control retrasados se tratan mediante la cuarentena acotada existente. Un INICIO que adelanta a REGISTRO_ACK se retiene hasta validar la identidad.
 
-Solo worker0 recibe al principio. Tras publicar las rutas inmutables, cualquier receptor puede contestar registros repetidos con la misma identidad. Una posición propia requiere el envío real de INICIO para ese origen; la transición multihilo no elimina esa comprobación.
+## Una iteración
 
-## Comunicación de una iteración
+1. El cliente obtiene admisión y envía POSICION al servidor, con iteración y tres coordenadas finitas.
+2. El servidor reenvía a sus V−1 vecinos del mismo grupo.
+3. Cada vecino responde ACK al servidor, indicando destino e iteración.
+4. El servidor reenvía el ACK al origen. No hay ACK directo entre clientes.
+5. El cliente completa la operación al reunir exactamente los V−1 ACK únicos y mide RTT desde el envío inicial hasta el último ACK necesario.
 
-| Mensaje | Datos |
+El estado se conserva por operación y vecino. Un ACK duplicado o de otra iteración no incrementa el progreso de la operación actual. Una POSICION duplicada coherente recibe otro ACK, sin volver a contabilizar posición o latencia; una contradicción se rechaza. Con V=1 se envía la posición y se completa sin esperar vecinos inexistentes.
+
+## ARQ y carga
+
+Las confirmaciones se recuperan con retransmisiones limitadas, backoff exponencial y jitter. Las retransmisiones POSICION incluyen `pendientes` cuando se conocen los ACK recibidos, por lo que solo se reenvía a los vecinos que faltan. Un ACK parcial no reinicia indefinidamente el RTO ni permite saltarse el límite de intentos.
+
+REQUEST y las ventanas limitan las operaciones ofrecidas; los reintentos consumen también REQUEST y el subpresupuesto RETRY. Un ACK que completa la operación mientras se espera admisión cancela el envío obsoleto. Los vecinos siguen respondiendo a posiciones tardías mientras se coordina la finalización.
+
+El perfil del laboratorio conserva RTO inicial 250 ms, máximo 2 s, ocho envíos incluyendo el inicial y jitter 0,2. Agotar los intentos o el deadline administrativo produce una ejecución incompleta; ARQ no garantiza entrega si las pérdidas persisten indefinidamente.
+
+## Métricas, grupos y cierre global
+
+| Mensaje | Datos y garantía |
 |---|---|
-| POSICION | iteracion, coords con tres números finitos; opcional pendientes con vecinos únicos del mismo grupo |
-| ACK | destino = origen de la operación; iteracion de esa operación; origen = vecino que responde |
+| METRICAS | Media RTT, I completadas y número exacto de ACK únicos. |
+| METRICAS_ACK | Confirmación explícita con destino/token/instancia. |
+| GRUPO_FIN / GRUPO_FIN_ACK | Cierre fiable después de las métricas e inicios de todos los miembros del grupo. |
+| ESTADO_RUN / ESTADO_RUN_ACK | Consulta por G, nonce, secuencia, SHA e instancia; certificado cuando la simulación está completa. |
+| GENERADOR_FIN / GENERADOR_FIN_ACK | Confirmación de fin de cada G después de validar el certificado y cerrar sus endpoints. |
 
-```mermaid
----
-config:
-  look: classic
-  fontFamily: Arial, sans-serif
-  fontSize: 22
-  themeVariables:
-    fontFamily: Arial, sans-serif
-    fontSize: 22px
-  sequence:
-    useMaxWidth: false
-    mirrorActors: false
-    actorFontSize: 24
-    messageFontSize: 24
-    noteFontSize: 22
-    actorMargin: 70
-    width: 180
-    height: 62
-    messageMargin: 36
-    noteMargin: 18
----
-sequenceDiagram
-    accTitle: Comunicación de una iteración y cálculo del RTT
-    accDescr: POSICION y los ACK de los vecinos pasan siempre por el servidor. El cliente completa el RTT al recibir el último ACK único necesario.
-    participant C as Cliente origen
-    participant S as Servidor UDP
-    participant V as V−1 vecinos
-    Note over C: Inicio de la medición RTT
-    C->>S: POSICION
-    S->>V: POSICION a cada vecino
-    V-->>S: Un ACK por vecino
-    S-->>C: Reenviar cada ACK
-    Note over C: V−1 ACK únicos recibidos:<br/>calcular RTT
-```
+Las métricas se retransmiten hasta recibir METRICAS_ACK. El servidor conserva una media por cliente: un duplicado igual recibe confirmación y uno contradictorio se rechaza. No acepta métricas que declaren iteraciones o ACK únicos incompletos.
 
-*El servidor reenvía POSICION a los V−1 vecinos y devuelve al origen el ACK de cada uno. El cliente mide el RTT desde el primer envío hasta el último ACK único necesario; los duplicados no cuentan.*
+**GRUPO_FIN nunca sustituye a METRICAS_ACK.** Si el cierre de grupo se adelanta, el cliente lo recuerda y retiene GRUPO_FIN_ACK hasta confirmar sus métricas; así el servidor sigue disponible para recuperar una confirmación perdida. El cierre de grupo y su ACK también son idempotentes y recuperables.
 
-S valida y reenvía DATA directamente; no ejecuta las iteraciones del cliente ni almacena sus posiciones. C conserva una operación por iteración y un conjunto de vecinos que ya confirmaron. Un duplicado no incrementa progreso ni añade otra muestra RTT. Un ACK de k no satisface k+1; se reconoce un ACK tardío de una operación anterior sin confundir estados.
+El certificado incluye sesión, instancia, SHA del manifiesto, N/V/I, éxito, N registros/inicios/métricas/cierres, N×I operaciones y N/V grupos completos. Cada generador lo valida antes de cerrar sus clientes y enviar FIN. El servidor exige FIN de los cinco G y conserva la retención terminal existente para contestar controles repetidos; el mero paso del tiempo no demuestra éxito.
 
-Las posiciones recibidas de vecinos se deduplican por `(origen, iteración)`. Un duplicado coherente vuelve a producir ACK para recuperar la respuesta perdida; coordenadas contradictorias se rechazan. Un cliente puede atender la posición válida de un vecino mientras espera su propio INICIO o mientras ya ha terminado sus iteraciones. Así un G rápido no deja huérfanos a sus vecinos lentos.
+No se necesita que los generadores lean un JSON local del servidor: el certificado viaja por el mismo servicio UDP. Los JSON locales permiten análisis y certificación del laboratorio.
 
-RTT de aplicación: reloj local desde el primer envío efectivo de POSICION hasta el último ACK único necesario. Incluye retransmisiones, servicio S, callbacks y planificación; excluye la espera inicial de admisión. Con V=1, el final se toma después del envío. Un timeout no crea una muestra exitosa. La media del cliente se calcula sobre sus I operaciones completas.
+## Integridad y errores
 
-## Fiabilidad del protocolo UDP (ARQ)
+La validación exige todos los registros, inicios, iteraciones, ACK únicos, métricas confirmadas, grupos y generadores finalizados. También comprueba configuración, identidad/instancia, arquitectura multihilo, cierres de endpoints, exit codes y ausencia de errores de protocolo/socket/fallos.
 
-```mermaid
----
-config:
-  look: classic
-  fontFamily: Arial, sans-serif
-  fontSize: 22
-  markdownAutoWrap: false
-  themeVariables:
-    fontFamily: Arial, sans-serif
-    fontSize: 22px
-  flowchart:
-    curve: linear
-    nodeSpacing: 34
-    rankSpacing: 44
-    padding: 16
-    wrappingWidth: 340
----
-flowchart LR
-    accTitle: Fiabilidad mediante ARQ sobre UDP
-    accDescr: El emisor espera confirmación y retransmite tras timeout con límites. El receptor valida y deduplica; si se agotan intentos o tiempo se registra un error.
-    E("Enviar por UDP<br/>solo lo pendiente") -->|"Si llega"| R("Receptor<br/>validar y deduplicar")
-    E -->|"Esperar ACK"| A{"¿ACK<br/>completos?"}
-    R -->|"ACK<br/>también al duplicado válido"| A
-    A -->|"Sí"| O("Operación<br/>confirmada")
-    A -->|"Timeout"| T{"¿Quedan intentos<br/>y tiempo?"}
-    T -->|"Sí: reintentar<br/>con límites"| E
-    T -->|"No"| F("Error<br/>sin completar")
-```
+Un resultado recuperado por ARQ puede ser correcto y sus reintentos se informan. Un timeout no demuestra por sí solo pérdida física; puede corresponder a planificación o respuesta tardía. Drops del kernel, duplicados, omisiones visuales y ACK resumidos son conceptos separados.
 
-*La fiabilidad la aporta ARQ sobre UDP; no se utiliza TCP. Ante timeout se reintenta con el backoff, jitter y limitadores existentes, y un duplicado válido se confirma sin repetir sus efectos. Agotar los intentos o el tiempo disponible produce un error y una ejecución incompleta.*
-
-La misma implementación `_exchange` atiende registro, posiciones y métricas. Se conserva el control existente; no se añade otro mecanismo de fiabilidad ni un transporte alternativo.
-
-1. Obtener los permisos compartidos y comprobar que la operación sigue pendiente.
-2. Enviar; entonces empieza el RTO.
-3. Esperar la confirmación de esa operación, atendiendo entretanto otros datagramas.
-4. Al expirar, aplicar backoff, jitter y presupuesto de retries; retransmitir únicamente si sigue pendiente.
-5. Fallar explícitamente al agotar intentos o el timeout administrativo/de fase.
-
-Perfil: RTO inicial250 ms, techo2 s, máximo8 envíos incluido el inicial, jitter entre80–100 % del RTO. REQUEST incluye solicitudes iniciales y retransmisiones; RETRY es un subpresupuesto adicional que nunca puede saltarse REQUEST. Registro tiene además su presupuesto/ventana propios. Las posiciones ocupan un permiso de ventana hasta completar la operación. Si un ACK tardío llega esperando presupuesto, cancela el reenvío obsoleto.
-
-En POSICION, cuando ya hay ACK de algunos vecinos, el retry incluye solamente los pendientes. Un reenvío sin backoff o que eluda el limitador puede multiplicar la congestión por V−1; no se usa. Los ACK reactivos se atienden sin esperar tokens de solicitudes.
-
-INICIO y GRUPO_FIN tienen su propio scheduler de control en S, con los mismos intentos/backoff y pacing CONTROL. El control de cinco generadores usa solicitudes/respuestas correlacionadas por nonce, secuencia, sesión, instancia y manifiesto. ESTADO_RUN pendiente es una respuesta válida que permite consultar después; perder la respuesta sí activa su ARQ.
-
-Los límites acotan espera y carga; UDP no puede garantizar entrega ante pérdidas permanentes o un receptor caído. La garantía es recuperación acotada o fallo explícito y diagnosticado, nunca progreso ficticio.
-
-## Registro, métricas y finalización
-
-METRICAS contiene `latencia_media_ms`, `total_iteraciones` y `acks_unicos`, con origen/grupo registrados. S exige exactamente I y `I×(V−1)` ACK únicos declarados, media finita/no negativa y una fase autorizada. Guarda una sola métrica por cliente: repetir la misma vuelve a recibir METRICAS_ACK; una repetición contradictoria se rechaza.
-
-Los contadores de G acreditan sus operaciones/ACK efectivos. S valida el contenido y las barreras de control; no reconstruye un historial completo de todos los ACK DATA. El certificado de simulación y la validación del benchmark comprueban ambos extremos. El protocolo académico no pretende tolerar clientes maliciosos que inventen estadísticas.
-
-```mermaid
----
-config:
-  look: classic
-  fontFamily: Arial, sans-serif
-  fontSize: 22
-  markdownAutoWrap: false
-  themeVariables:
-    fontFamily: Arial, sans-serif
-    fontSize: 22px
-  flowchart:
-    curve: linear
-    nodeSpacing: 34
-    rankSpacing: 44
-    padding: 16
-    wrappingWidth: 340
----
-flowchart TB
-    accTitle: Registro, métricas y finalización coordinada
-    accDescr: Se registran todos los clientes y se preparan los workers antes de INICIO. Cada cliente completa sus iteraciones y confirma métricas antes de confirmar GRUPO_FIN; después se coordina el cierre global.
-    subgraph P["Preparación y arranque"]
-        direction LR
-        R("Registro de todos<br/>REGISTRO / REGISTRO_ACK") --> W("Workers listos<br/>y rutas compartidas")
-        W --> I("INICIO / INICIO_ACK<br/>por cliente")
-    end
-    subgraph C["Ejecución y cierre"]
-        direction LR
-        D("Iteraciones<br/>POSICION y ACK") --> M("Entregar METRICAS<br/>recibir METRICAS_ACK")
-        M --> F("Confirmar GRUPO_FIN<br/>con GRUPO_FIN_ACK<br/>tras METRICAS_ACK")
-        F --> G("Cierre global<br/>certificado + fin<br/>de generadores")
-    end
-    P --> C
-```
-
-*El servidor espera todos los registros y prepara los workers antes de enviar INICIO; cada cliente completa sus iteraciones y confirma sus métricas. **GRUPO_FIN no sustituye a METRICAS_ACK**: si llega antes, se retiene GRUPO_FIN_ACK hasta recibir la confirmación de métricas. Tras cerrar todos los grupos, los generadores validan el certificado y confirman su fin para completar el cierre global.*
-
-METRICAS_ACK debe recibirse explícitamente. GRUPO_FIN ya no sustituye ese ACK. Si se adelanta, C difiere GRUPO_FIN_ACK; así S no cierra antes de recuperar las métricas confirmadas. Perder GRUPO_FIN o su ACK se recupera mediante el scheduler de S y la respuesta idempotente de C.
-
-El certificado incluye sesión/instancia/N/V/I/SHA, éxito, N registrados/iniciados/métricas/cierres, NI iteraciones y N/V grupos completos. Cada G lo valida antes de cerrar sus clientes y enviar FIN. S no declara el resultado final exitoso hasta recibir FIN de todos los G. La retención terminal permite responder consultas/FIN retransmitidos; su duración no es una prueba de éxito por sí sola.
-
-## Ejecuciones incompletas
-
-No llegar a la primera métrica, perder una métrica permanentemente, fallar un cliente/G, agotar ARQ o vencer el deadline impide acreditar éxito. S exporta los IDs registrados cuyas métricas/inicio/cierre faltan y el número de clientes aún no registrados. G registra clientes sin METRICAS_ACK y errores. El controlador combina los JSON disponibles, ausencia de informes, exit codes, OOM y causa de cancelación/timeout.
-
-`valid` y `valid_recovered` requieren todas las barreras. `incomplete`, `cancelled` y checkpoints `running/finalizing` no son referencias válidas de throughput. Recuperar una pérdida es admisible y se contabiliza; no se interpreta todo timeout como pérdida física demostrada. La escritura atómica y los límites administrativos se explican en ARQUITECTURA.
+Si falta un cliente, una métrica o una confirmación permanente, S/G exportan contadores y diagnósticos de IDs pendientes. Los estados running/finalizing/incomplete/cancelled y las ejecuciones abortadas no se presentan como referencias válidas de rendimiento. Los informes se escriben mediante temporal y reemplazo atómico.

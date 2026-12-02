@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Mascota.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">mascota</a> &gt; <a href="index.source.html" class="el_package">es.uv.is2.mascota</a> &gt; <span class="el_source">Mascota.java</span></div><h1>Mascota.java</h1><pre class="source lang-java linenums">package es.uv.is2.mascota;
+
+public class Mascota {
+    private String nombre;
+    private int hambre;
+    private int energia;
+    private int felicidad;
+<span class="fc" id="L8">    private int comidas = 0;</span>
+<span class="fc" id="L9">    private ColorMascota color = ColorMascota.MIEL;</span>
+
+    public Mascota(String nombre) {
+<span class="fc" id="L12">        this(nombre, 50, 50, 50);</span>
+<span class="fc" id="L13">    }</span>
+
+<span class="fc" id="L15">    public Mascota(String nombre, int hambre, int energia, int felicidad) {</span>
+<span class="pc bpc" id="L16" title="3 of 6 branches missed.">        if (nombre == null || nombre.isBlank() || nombre.strip().length() &gt; 20) {</span>
+<span class="nc" id="L17">            throw new IllegalArgumentException(</span>
+                &quot;El nombre debe tener entre 1 y 20 caracteres.&quot;
+            );
+        }
+<span class="fc" id="L21">        validarNivel(hambre);</span>
+<span class="fc" id="L22">        validarNivel(energia);</span>
+<span class="fc" id="L23">        validarNivel(felicidad);</span>
+<span class="fc" id="L24">        this.nombre = nombre.strip();</span>
+<span class="fc" id="L25">        this.hambre = hambre;</span>
+<span class="fc" id="L26">        this.energia = energia;</span>
+<span class="fc" id="L27">        this.felicidad = felicidad;</span>
+<span class="fc" id="L28">    }</span>
+
+    private static void validarNivel(int valor) {
+<span class="pc bpc" id="L31" title="2 of 4 branches missed.">        if (valor &lt; 0 || valor &gt; 100) {</span>
+<span class="nc" id="L32">            throw new IllegalArgumentException(&quot;Nivel fuera de 0–100.&quot;);</span>
+        }
+<span class="fc" id="L34">    }</span>
+
+    private static int limitar(long valor) {
+<span class="fc" id="L37">        return (int) Math.max(0, Math.min(100, valor));</span>
+    }
+
+    public void ajustarEstado(int hambre, int energia, int felicidad) {
+<span class="fc" id="L41">        this.hambre = limitar((long) this.hambre + hambre);</span>
+<span class="fc" id="L42">        this.energia = limitar((long) this.energia + energia);</span>
+<span class="fc" id="L43">        this.felicidad = limitar((long) this.felicidad + felicidad);</span>
+<span class="fc" id="L44">    }</span>
+
+<span class="fc" id="L46">    public String getNombre() { return nombre; }</span>
+<span class="fc" id="L47">    public int getHambre() { return hambre; }</span>
+<span class="fc" id="L48">    public int getEnergia() { return energia; }</span>
+<span class="fc" id="L49">    public int getFelicidad() { return felicidad; }</span>
+<span class="fc" id="L50">    public int getComidas() { return comidas; }</span>
+<span class="fc" id="L51">    public ColorMascota getColor() { return color; }</span>
+
+    public void registrarComida() {
+<span class="nc" id="L54">        comidas++;</span>
+<span class="nc" id="L55">    }</span>
+
+    public boolean puedeJugar() {
+<span class="fc bfc" id="L58" title="All 4 branches covered.">        return hambre &lt;= 80 &amp;&amp; energia &gt;= 20;</span>
+    }
+
+    public void cambiarNombre(String nombre) {
+<span class="fc bfc" id="L62" title="All 6 branches covered.">        if (nombre == null || nombre.isBlank() || nombre.strip().length() &gt; 20) {</span>
+<span class="fc" id="L63">            throw new IllegalArgumentException(</span>
+                &quot;El nombre debe tener entre 1 y 20 caracteres.&quot;
+            );
+        }
+<span class="fc" id="L67">        this.nombre = nombre.strip();</span>
+<span class="fc" id="L68">    }</span>
+
+    public void cambiarColor(ColorMascota color) {
+<span class="nc bnc" id="L71" title="All 2 branches missed.">        if (color == null) {</span>
+<span class="nc" id="L72">            throw new IllegalArgumentException(&quot;Debes elegir un color.&quot;);</span>
+        }
+<span class="nc" id="L74">        this.color = color;</span>
+<span class="nc" id="L75">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

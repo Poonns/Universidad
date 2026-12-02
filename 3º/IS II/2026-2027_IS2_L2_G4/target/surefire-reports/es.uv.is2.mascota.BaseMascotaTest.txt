@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: es.uv.is2.mascota.BaseMascotaTest
+-------------------------------------------------------------------------------
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in es.uv.is2.mascota.BaseMascotaTest

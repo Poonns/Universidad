@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ConsolaMascota.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">mascota</a> &gt; <a href="index.source.html" class="el_package">es.uv.is2.mascota</a> &gt; <span class="el_source">ConsolaMascota.java</span></div><h1>ConsolaMascota.java</h1><pre class="source lang-java linenums">package es.uv.is2.mascota;
+
+/** Ejecuta un caso sobre un servicio, sin ventana ni registro de eventos. */
+public final class ConsolaMascota {
+    private ConsolaMascota() { }
+
+    public static void main(String[] args) {
+<span class="nc bnc" id="L8" title="All 4 branches missed.">        if (args.length &lt; 5 || !&quot;--caso&quot;.equals(args[0])) {</span>
+<span class="nc" id="L9">            throw new IllegalArgumentException(</span>
+                &quot;Uso: --caso jugar|descansar|renombrar HAMBRE ENERGIA FELICIDAD [NOMBRE]&quot;);
+        }
+<span class="nc" id="L12">        Mascota mascota = new Mascota(&quot;Luna&quot;, Integer.parseInt(args[2]),</span>
+<span class="nc" id="L13">                Integer.parseInt(args[3]), Integer.parseInt(args[4]));</span>
+<span class="nc bnc" id="L14" title="All 4 branches missed.">        Runnable operacion = switch (args[1]) {</span>
+<span class="nc" id="L15">            case &quot;jugar&quot; -&gt; new ServicioJuego(mascota)::jugar;</span>
+<span class="nc" id="L16">            case &quot;descansar&quot; -&gt; new ServicioDescanso(mascota)::descansar;</span>
+            case &quot;renombrar&quot; -&gt; {
+<span class="nc bnc" id="L18" title="All 2 branches missed.">                if (args.length != 6) {</span>
+<span class="nc" id="L19">                    throw new IllegalArgumentException(&quot;Renombrar requiere un nombre entre comillas.&quot;);</span>
+                }
+<span class="nc" id="L21">                yield () -&gt; new ServicioAspecto(mascota).renombrar(args[5]);</span>
+            }
+<span class="nc" id="L23">            default -&gt; throw new IllegalArgumentException(&quot;Operacion desconocida: &quot; + args[1]);</span>
+        };
+<span class="nc" id="L25">        ejecutar(mascota, operacion);</span>
+<span class="nc" id="L26">    }</span>
+
+    private static void ejecutar(Mascota mascota, Runnable operacion) {
+<span class="nc" id="L29">        System.out.println(&quot;ANTES &quot; + estado(mascota));</span>
+        try {
+<span class="nc" id="L31">            operacion.run();</span>
+<span class="nc" id="L32">            System.out.println(&quot;RESULTADO aceptada&quot;);</span>
+<span class="nc" id="L33">        } catch (IllegalArgumentException ex) {</span>
+<span class="nc" id="L34">            System.out.println(&quot;RESULTADO rechazada: &quot; + ex.getClass().getSimpleName() + &quot;: &quot; + ex.getMessage());</span>
+<span class="nc" id="L35">        }</span>
+<span class="nc" id="L36">        System.out.println(&quot;DESPUES &quot; + estado(mascota));</span>
+<span class="nc" id="L37">    }</span>
+
+    private static String estado(Mascota m) {
+<span class="nc" id="L40">        return &quot;nombre=&quot; + m.getNombre() + &quot; hambre=&quot; + m.getHambre()</span>
+<span class="nc" id="L41">                + &quot; energia=&quot; + m.getEnergia() + &quot; felicidad=&quot; + m.getFelicidad()</span>
+<span class="nc" id="L42">                + &quot; comidas=&quot; + m.getComidas() + &quot; color=&quot; + m.getColor();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

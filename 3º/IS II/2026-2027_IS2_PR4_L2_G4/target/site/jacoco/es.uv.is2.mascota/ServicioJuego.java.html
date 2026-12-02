@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="es"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ServicioJuego.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">mascota</a> &gt; <a href="index.source.html" class="el_package">es.uv.is2.mascota</a> &gt; <span class="el_source">ServicioJuego.java</span></div><h1>ServicioJuego.java</h1><pre class="source lang-java linenums">package es.uv.is2.mascota;
+
+import java.util.Objects;
+
+public class ServicioJuego {
+    private final Mascota mascota;
+
+<span class="fc" id="L8">    public ServicioJuego(Mascota mascota) {</span>
+<span class="fc" id="L9">        this.mascota = Objects.requireNonNull(mascota);</span>
+<span class="fc" id="L10">    }</span>
+
+    public void jugar() {
+<span class="fc bfc" id="L13" title="All 2 branches covered.">        if (!mascota.puedeJugar()) {</span>
+<span class="fc" id="L14">            throw new IllegalArgumentException(</span>
+                &quot;Para jugar necesita hambre de 80 o menos y energía de 20 o más.&quot;
+            );
+        }
+<span class="fc" id="L18">        mascota.ajustarEstado(10, -20, 15);</span>
+<span class="fc" id="L19">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.14.202510111229</span></div></body></html>

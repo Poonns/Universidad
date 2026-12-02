@@ -1,0 +1,17 @@
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/Accion.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/AplicacionMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ColorMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ConsolaMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ControladorMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/DibujoMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/Evento.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/FuncionalidadPendienteException.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/Mascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/PanelMascota.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/RegistroAcciones.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ResumenHistorial.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ServicioAlimentacion.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ServicioAspecto.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ServicioDescanso.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ServicioHistorial.java
+/Users/hectorpons/universidad/3º/IS II/2026-2027_IS2_PR4_L2_G4/src/main/java/es/uv/is2/mascota/ServicioJuego.java

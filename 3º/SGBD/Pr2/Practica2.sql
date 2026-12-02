@@ -716,10 +716,561 @@ select * from table(dbms_xplan.display);
 
 
 --4.5
---eliminamos el indice y creamos el indice bitmap
+--eliminamos el indice y creamos el indice bitmap y las estadisticas adecuadas
 drop index idx_sexo;
 create BITMAP index idx_sexo on ACTORES(SEXO);
 exec dbms_stats.gather_table_stats(ownname => 'GIISGBD213', tabname => 'ACTORES', cascade => true);
+
+--4.6
+--ejecutamos de nuevo el plan de ejecucion
+explain plan for
+select * from ACTORES where SEXO = 'H';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2765877494
+ 
+-------------------------------------------------------------------------------
+--| Id  | Operation         | Name    | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT  |         |  1382 |   145K|    13   (0)| 00:00:01 |
+--|*  1 |  TABLE ACCESS FULL| ACTORES |  1382 |   145K|    13   (0)| 00:00:01 |
+-------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - filter("SEXO"='H')
+ 
+--Note
+-------
+--   - SQL plan baseline "SQL_PLAN_5sagc315vquw0c4135987" used for this statement
+
+explain plan for
+select count(*) from ACTORES where SEXO = 'H';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2453959698
+ 
+--------------------------------------------------------------------------------------------
+--| Id  | Operation                     | Name     | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT              |          |     1 |     2 |     1   (0)| 00:00:01 |
+--|   1 |  SORT AGGREGATE               |          |     1 |     2 |            |          |
+--|   2 |   BITMAP CONVERSION COUNT     |          |  1382 |  2764 |     1   (0)| 00:00:01 |
+--|*  3 |    BITMAP INDEX FAST FULL SCAN| IDX_SEXO |       |       |            |          |
+--------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   3 - filter("SEXO"='H')
+
+--4.7
+--oracle ahora si utiliza el indice BITMAP porque es la estructura optima para las columnas con muy pocos valores distintos, mientras que el B-Tree resultaba ineficiente ya que recorrer el arbol con muchisimos valores repetidos es mucho mas costoso que leer la tabla entera
+
+--4.8
+--eliminamos el indice 
+drop index idx_sexo;
+
+--Ej5
+--5.1
+exec dbms_stats.gather_table_stats(ownname=>'GIISGBD', tabname=>'ACTORES');
+--BEGIN dbms_stats.gather_table_stats(ownname=>'GIISGBD', tabname=>'ACTORES'); END;
+--*
+--ERROR en la línea 1:
+--ORA-20000: Unable to analyze TABLE "GIISGBD"."ACTORES", insufficient privileges or does not exist
+--ORA-06512: en "SYS.DBMS_STATS", línea 40751
+--ORA-06512: en "SYS.DBMS_STATS", línea 40024
+--ORA-06512: en "SYS.DBMS_STATS", línea 40183
+--ORA-06512: en "SYS.DBMS_STATS", línea 40732
+--ORA-06512: en línea 1
+
+--https://docs.oracle.com/error-help/db/ora-20000/
+
+--More Details :
+--https://docs.oracle.com/error-help/db/ora-20000/
+--https://docs.oracle.com/error-help/db/ora-06512/
+--BEGIN dbms_stats.gather_table_stats(ownname=>'GIISGBD', tabname=>'ACTORES'); END;
+
+--error porque no podemos crear estadisticas sobre tablas que no son nuestras
+
+--5.2 
+--ejecutamos el plan de ejecucion para cada una de las consultas
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where exists (
+    select * from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=1980 and a.OID=act.ACTOR);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2277454862
+ 
+-----------------------------------------------------------------------------------------
+--| Id  | Operation            | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT     |                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN RIGHT SEMI|                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|   2 |   VIEW               | VW_SQ_1        | 19203 |   243K|  6530   (1)| 00:00:01 |
+--|*  3 |    HASH JOIN         |                | 19203 |   412K|  6530   (1)| 00:00:01 |
+--|*  4 |     TABLE ACCESS FULL| PELICULAS_BASE |  1869 | 18690 |  1193   (1)| 00:00:01 |
+--|   5 |     TABLE ACCESS FULL| ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|   6 |   TABLE ACCESS FULL  | ACTORES_BASE   |   321K|    33M|  1399   (1)| 00:00:01 |
+-----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ITEM_1")
+--   3 - access("P"."OID"="ACT"."PELI")
+--   4 - filter("P"."ANYO"=1980)
+ 
+--Note
+-------
+--   - SQL plan baseline "SQL_PLAN_gx8r9y045r41w5fb64a4b" used for this statement
+
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where a.OID in (
+    select act.ACTOR_BASE from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=1980);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2277454862
+ 
+-----------------------------------------------------------------------------------------
+--| Id  | Operation            | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT     |                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN RIGHT SEMI|                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|   2 |   VIEW               | VW_SQ_1        | 19203 |   243K|  6530   (1)| 00:00:01 |
+--|*  3 |    HASH JOIN         |                | 19203 |   412K|  6530   (1)| 00:00:01 |
+--|*  4 |     TABLE ACCESS FULL| PELICULAS_BASE |  1869 | 18690 |  1193   (1)| 00:00:01 |
+--|   5 |     TABLE ACCESS FULL| ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|   6 |   TABLE ACCESS FULL  | ACTORES_BASE   |   321K|    33M|  1399   (1)| 00:00:01 |
+-----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ITEM_1")
+--   3 - access("P"."OID"="ACT"."PELI")
+--   4 - filter("P"."ANYO"=1980)
+ 
+--Note
+-------
+--   - SQL plan baseline "SQL_PLAN_gx8r9y045r41w5fb64a4b" used for this statement
+
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where a.OID = any (
+    select act.ACTOR_BASE from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=1980);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2277454862
+ 
+-----------------------------------------------------------------------------------------
+--| Id  | Operation            | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT     |                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN RIGHT SEMI|                | 19203 |  2287K|  7930   (1)| 00:00:01 |
+--|   2 |   VIEW               | VW_SQ_1        | 19203 |   243K|  6530   (1)| 00:00:01 |
+--|*  3 |    HASH JOIN         |                | 19203 |   412K|  6530   (1)| 00:00:01 |
+--|*  4 |     TABLE ACCESS FULL| PELICULAS_BASE |  1869 | 18690 |  1193   (1)| 00:00:01 |
+--|   5 |     TABLE ACCESS FULL| ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|   6 |   TABLE ACCESS FULL  | ACTORES_BASE   |   321K|    33M|  1399   (1)| 00:00:01 |
+-----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ITEM_1")
+--   3 - access("P"."OID"="ACT"."PELI")
+--   4 - filter("P"."ANYO"=1980)
+ 
+--Note
+-------
+--   - SQL plan baseline "SQL_PLAN_gx8r9y045r41w5fb64a4b" used for this statement
+
+explain plan for
+select distinct a.NOM, a.SEXO
+from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act, GIISGBD.ACTORES_BASE a
+where p.OID = act.PELI and a.OID = act.ACTOR and p.ANYO = 1980;
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 1022368436
+ 
+-------------------------------------------------------------------------------------------------
+--| Id  | Operation            | Name           | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT     |                | 19053 |  2437K|       |  8491   (1)| 00:00:01 |
+--|   1 |  HASH UNIQUE         |                | 19053 |  2437K|  2736K|  8491   (1)| 00:00:01 |
+--|*  2 |   HASH JOIN          |                | 19053 |  2437K|       |  7930   (1)| 00:00:01 |
+--|*  3 |    HASH JOIN         |                | 19203 |   412K|       |  6530   (1)| 00:00:01 |
+--|*  4 |     TABLE ACCESS FULL| PELICULAS_BASE |  1869 | 18690 |       |  1193   (1)| 00:00:01 |
+--|   5 |     TABLE ACCESS FULL| ACTUACION_BASE |  1196K|    13M|       |  5334   (1)| 00:00:01 |
+--|   6 |    TABLE ACCESS FULL | ACTORES_BASE   |   321K|    33M|       |  1399   (1)| 00:00:01 |
+-------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   2 - access("A"."OID"="ACT"."ACTOR")
+--   3 - access("P"."OID"="ACT"."PELI")
+--   4 - filter("P"."ANYO"=1980)
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+	--a) si, el optimizador interpreta las tres primeras consultas (exist, in, any) de manera identica pero algo diferente para el join con el distinct
+	  --similitud: las tres primeras consultas tienen el mismo coste y un plan muy similar, oracle detecta que aunque esten escritas de manera distinta logicamente piden lo mismo
+	  --diferencia: la otra consulta tiene un coste casi identico porque oracle primero resuelve la reunion y luego tiene que añadir una operacion extra para eliminar los duplicados
+
+--5.3
+--cambiamos el valor a 2000 y volvemos a ejecutar los planes
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where exists (
+    select * from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=2000 and a.OID=act.ACTOR);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 246968640
+ 
+-------------------------------------------------------------------------------------------------
+--| Id  | Operation                    | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT             |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   1 |  NESTED LOOPS                |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   2 |   NESTED LOOPS               |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   3 |    VIEW                      | VW_SQ_1        |    26 |   338 |  6530   (1)| 00:00:01 |
+--|   4 |     HASH UNIQUE              |                |    26 |   572 |            |          |
+--|*  5 |      HASH JOIN               |                |    26 |   572 |  6530   (1)| 00:00:01 |
+--|*  6 |       TABLE ACCESS FULL      | PELICULAS_BASE |     3 |    30 |  1193   (1)| 00:00:01 |
+--|   7 |       TABLE ACCESS FULL      | ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|*  8 |    INDEX UNIQUE SCAN         | SYS_C0013134   |     1 |       |     0   (0)| 00:00:01 |
+--|   9 |   TABLE ACCESS BY INDEX ROWID| ACTORES_BASE   |     1 |   109 |     1   (0)| 00:00:01 |
+-------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   5 - access("P"."OID"="ACT"."PELI")
+--   6 - filter("P"."ANYO"=2000)
+--   8 - access("A"."OID"="ITEM_1")
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where a.OID in (
+    select act.ACTOR from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=2000);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2413616694
+ 
+-------------------------------------------------------------------------------------------------
+--| Id  | Operation                    | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT             |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   1 |  NESTED LOOPS                |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   2 |   NESTED LOOPS               |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   3 |    VIEW                      | VW_NSO_1       |    26 |   338 |  6530   (1)| 00:00:01 |
+--|   4 |     HASH UNIQUE              |                |    26 |   572 |            |          |
+--|*  5 |      HASH JOIN               |                |    26 |   572 |  6530   (1)| 00:00:01 |
+--|*  6 |       TABLE ACCESS FULL      | PELICULAS_BASE |     3 |    30 |  1193   (1)| 00:00:01 |
+--|   7 |       TABLE ACCESS FULL      | ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|*  8 |    INDEX UNIQUE SCAN         | SYS_C0013134   |     1 |       |     0   (0)| 00:00:01 |
+--|   9 |   TABLE ACCESS BY INDEX ROWID| ACTORES_BASE   |     1 |   109 |     1   (0)| 00:00:01 |
+-------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   5 - access("P"."OID"="ACT"."PELI")
+--   6 - filter("P"."ANYO"=2000)
+--   8 - access("A"."OID"="ACTOR")
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+explain plan for
+select a.NOM, a.SEXO
+from GIISGBD.ACTORES_BASE a
+where a.OID = any (
+    select act.ACTOR_BASE from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act
+    where p.OID=act.PELI and p.ANYO=2000);
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2413616694
+ 
+-------------------------------------------------------------------------------------------------
+--| Id  | Operation                    | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT             |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   1 |  NESTED LOOPS                |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   2 |   NESTED LOOPS               |                |    26 |  3172 |  6557   (1)| 00:00:01 |
+--|   3 |    VIEW                      | VW_NSO_1       |    26 |   338 |  6530   (1)| 00:00:01 |
+--|   4 |     HASH UNIQUE              |                |    26 |   572 |            |          |
+--|*  5 |      HASH JOIN               |                |    26 |   572 |  6530   (1)| 00:00:01 |
+--|*  6 |       TABLE ACCESS FULL      | PELICULAS_BASE |     3 |    30 |  1193   (1)| 00:00:01 |
+--|   7 |       TABLE ACCESS FULL      | ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|*  8 |    INDEX UNIQUE SCAN         | SYS_C0013134   |     1 |       |     0   (0)| 00:00:01 |
+--|   9 |   TABLE ACCESS BY INDEX ROWID| ACTORES_BASE   |     1 |   109 |     1   (0)| 00:00:01 |
+-------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   5 - access("P"."OID"="ACT"."PELI")
+--   6 - filter("P"."ANYO"=2000)
+--   8 - access("A"."OID"="ACTOR")
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+explain plan for
+select distinct a.NOM, a.SEXO
+from GIISGBD.PELICULAS_BASE p, GIISGBD.ACTUACION_BASE act, GIISGBD.ACTORES_BASE a
+where p.OID = act.PELI and a.OID = act.ACTOR and p.ANYO = 2000;
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 3078391215
+ 
+--------------------------------------------------------------------------------------------------
+--| Id  | Operation                     | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT              |                |    25 |  3275 |  6557   (1)| 00:00:01 |
+--|   1 |  HASH UNIQUE                  |                |    25 |  3275 |  6557   (1)| 00:00:01 |
+--|   2 |   NESTED LOOPS                |                |    25 |  3275 |  6556   (1)| 00:00:01 |
+--|   3 |    NESTED LOOPS               |                |    26 |  3275 |  6556   (1)| 00:00:01 |
+--|*  4 |     HASH JOIN                 |                |    26 |   572 |  6530   (1)| 00:00:01 |
+--|*  5 |      TABLE ACCESS FULL        | PELICULAS_BASE |     3 |    30 |  1193   (1)| 00:00:01 |
+--|   6 |      TABLE ACCESS FULL        | ACTUACION_BASE |  1196K|    13M|  5334   (1)| 00:00:01 |
+--|*  7 |     INDEX UNIQUE SCAN         | SYS_C0013134   |     1 |       |     0   (0)| 00:00:01 |
+--|   8 |    TABLE ACCESS BY INDEX ROWID| ACTORES_BASE   |     1 |   109 |     1   (0)| 00:00:01 |
+--------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   4 - access("P"."OID"="ACT"."PELI")
+--   5 - filter("P"."ANYO"=2000)
+--   7 - access("A"."OID"="ACT"."ACTOR")
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+	--a) si hay diferencia, al estimar una unica fila el optimizador cambia de estrategia del cruce final a bucles anidados para aprovechar el indice de ACTORES (indice por pk) reduciendo el coste de 
+
+--Ej6
+DELETE FROM actuacion;
+DELETE FROM peliculas;
+DELETE FROM actores;
+
+insert into actores select * from GIISGBD.ACTORES_DATOS1;
+insert into peliculas select * from GIISGBD.PELICULAS_DATOS1;
+insert into actuacion select * from GIISGBD.ACTUACION_DATOS1;
+
+create table ACTORES_BASE as select * from GIISGBD.ACTORES_BASE;
+create table PELICULAS_BASE as select * from GIISGBD.PELICULAS_BASE;
+create table ACTUACION_BASE as select * from GIISGBD.ACTUACION_BASE;
+
+--6.1
+--limpiamos las estadisticas anteriores y generamos las nuevas
+exec dbms_stats.delete_schema_stats(ownname => 'GIISGBD213');
+exec dbms_stats.gather_schema_stats(ownname => 'GIISGBD213', cascade => true);
+
+--6.2
+--obtenemos los planes de ejecucion de las consultas
+explain plan for
+select a.NOM, p.TITULO, act.PAPEL, p.ANYO
+from ACTORES a, PELICULAS p, ACTUACION act
+where a.OID = act.ACTOR and p.OID = act.PELI and a.SEXO = 'H' and p.TITULO like 'Lost%';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2628240567
+ 
+--------------------------------------------------------------------------------------------------
+--| Id  | Operation                      | Name          | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT               |               |     7 |  3003 |    90   (2)| 00:00:01 |
+--|   1 |  NESTED LOOPS                  |               |     7 |  3003 |    90   (2)| 00:00:01 |
+--|   2 |   NESTED LOOPS                 |               |    12 |  3003 |    90   (2)| 00:00:01 |
+--|   3 |    MERGE JOIN                  |               |    12 |  3852 |    78   (2)| 00:00:01 |
+--|*  4 |     TABLE ACCESS BY INDEX ROWID| PELICULAS     |     1 |   210 |     9   (0)| 00:00:01 |
+--|   5 |      INDEX FULL SCAN           | SYS_C00465409 |   105 |       |     4   (0)| 00:00:01 |
+--|*  6 |     SORT JOIN                  |               |  2500 |   270K|    69   (2)| 00:00:01 |
+--|   7 |      TABLE ACCESS FULL         | ACTUACION     |  2500 |   270K|    68   (0)| 00:00:01 |
+--|*  8 |    INDEX UNIQUE SCAN           | SYS_C00465405 |     1 |       |     0   (0)| 00:00:01 |
+--|*  9 |   TABLE ACCESS BY INDEX ROWID  | ACTORES       |     1 |   108 |     1   (0)| 00:00:01 |
+--------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   4 - filter("P"."TITULO" LIKE 'Lost%')
+--   6 - access("P"."OID"="ACT"."PELI")
+--       filter("P"."OID"="ACT"."PELI")
+--   8 - access("A"."OID"="ACT"."ACTOR")
+--   9 - filter("A"."SEXO"='H')
+
+explain plan for
+select a.NOM, p.TITULO, act.PAPEL, p.ANYO
+from ACTORES_BASE a, PELICULAS_BASE p, ACTUACION_BASE act
+where a.OID = act.ACTOR and p.OID = act.PELI and a.SEXO = 'H' and p.TITULO like 'Lost%';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 3843852525
+ 
+----------------------------------------------------------------------------------------
+--| Id  | Operation           | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT    |                |     1 |   429 |   223   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN          |                |     1 |   429 |   223   (1)| 00:00:01 |
+--|*  2 |   HASH JOIN         |                |     1 |   321 |   169   (0)| 00:00:01 |
+--|*  3 |    TABLE ACCESS FULL| PELICULAS_BASE |     1 |   210 |    98   (0)| 00:00:01 |
+--|   4 |    TABLE ACCESS FULL| ACTUACION_BASE | 14964 |  1622K|    71   (0)| 00:00:01 |
+--|*  5 |   TABLE ACCESS FULL | ACTORES_BASE   |  5636 |   594K|    53   (0)| 00:00:01 |
+----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ACT"."ACTOR")
+--   2 - access("P"."OID"="ACT"."PELI")
+--   3 - filter("P"."TITULO" LIKE 'Lost%')
+--   5 - filter("A"."SEXO"='H')
+
+explain plan for
+select a.NOM, p.TITULO, act.PAPEL, p.ANYO
+from ACTORES_BASE a, PELICULAS_BASE p, ACTUACION_BASE act
+where a.OID = act.ACTOR and p.OID = act.PELI and a.SEXO = 'H' and p.TITULO like '%Empire%';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 3843852525
+ 
+----------------------------------------------------------------------------------------
+--| Id  | Operation           | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT    |                |   374 |   156K|   223   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN          |                |   374 |   156K|   223   (1)| 00:00:01 |
+--|*  2 |   HASH JOIN         |                |   748 |   234K|   169   (0)| 00:00:01 |
+--|*  3 |    TABLE ACCESS FULL| PELICULAS_BASE |   563 |   115K|    98   (0)| 00:00:01 |
+--|   4 |    TABLE ACCESS FULL| ACTUACION_BASE | 14964 |  1622K|    71   (0)| 00:00:01 |
+--|*  5 |   TABLE ACCESS FULL | ACTORES_BASE   |  5636 |   594K|    53   (0)| 00:00:01 |
+----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ACT"."ACTOR")
+--   2 - access("P"."OID"="ACT"."PELI")
+--   3 - filter("P"."TITULO" LIKE '%Empire%')
+--   5 - filter("A"."SEXO"='H')
+
+--6.3
+--creamos indices en los cruces del join
+create index idx_base_act_oid on ACTORES_BASE(OID);
+create index idx_base_peli_oid on PELICULAS_BASE(OID);
+create index idx_base_actu_actor on ACTUACION_BASE(ACTOR);
+create index idx_base_actu_peli on ACTUACION_BASE(PELI);
+
+--creamos indices en las columnas filtradas por el whre
+create index idx_base_titulo on PELICULAS_BASE(TITULO);
+create bitmap index idx_base_sexo on ACTORES_BASE(SEXO);
+
+-- actualizamos estadisticas de las tablas bases
+exec dbms_stats.gather_table_stats(ownname=>'GIISGBD213', tabname=>'ACTORES_BASE', cascade=>true);
+exec dbms_stats.gather_table_stats(ownname=>'GIISGBD213', tabname=>'PELICULAS_BASE', cascade=>true);
+exec dbms_stats.gather_table_stats(ownname=>'GIISGBD213', tabname=>'ACTUACION_BASE', cascade=>true);
+
+--plan de ejecucion de las consultas
+explain plan for
+select a.NOM, p.TITULO, act.PAPEL, p.ANYO
+from ACTORES_BASE a, PELICULAS_BASE p, ACTUACION_BASE act
+where a.OID = act.ACTOR and p.OID = act.PELI and a.SEXO = 'H' and p.TITULO like 'Lost%';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2959297958
+ 
+---------------------------------------------------------------------------------------------------------------
+--| Id  | Operation                              | Name               | Rows  | Bytes | Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT                       |                    |     1 |   429 |     9   (0)| 00:00:01 |
+--|   1 |  NESTED LOOPS                          |                    |     1 |   429 |     9   (0)| 00:00:01 |
+--|   2 |   NESTED LOOPS                         |                    |     1 |   429 |     9   (0)| 00:00:01 |
+--|   3 |    NESTED LOOPS                        |                    |     1 |   321 |     7   (0)| 00:00:01 |
+--|   4 |     TABLE ACCESS BY INDEX ROWID BATCHED| PELICULAS_BASE     |     1 |   210 |     4   (0)| 00:00:01 |
+--|*  5 |      INDEX RANGE SCAN                  | IDX_BASE_TITULO    |     1 |       |     2   (0)| 00:00:01 |
+--|   6 |     TABLE ACCESS BY INDEX ROWID BATCHED| ACTUACION_BASE     |     1 |   111 |     3   (0)| 00:00:01 |
+--|*  7 |      INDEX RANGE SCAN                  | IDX_BASE_ACTU_PELI |     1 |       |     1   (0)| 00:00:01 |
+--|*  8 |    INDEX RANGE SCAN                    | IDX_BASE_ACT_OID   |     1 |       |     1   (0)| 00:00:01 |
+--|*  9 |   TABLE ACCESS BY INDEX ROWID          | ACTORES_BASE       |     1 |   108 |     2   (0)| 00:00:01 |
+---------------------------------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   5 - access("P"."TITULO" LIKE 'Lost%')
+--       filter("P"."TITULO" LIKE 'Lost%')
+--   7 - access("P"."OID"="ACT"."PELI")
+--   8 - access("A"."OID"="ACT"."ACTOR")
+--   9 - filter("A"."SEXO"='H')
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+explain plan for
+select a.NOM, p.TITULO, act.PAPEL, p.ANYO
+from ACTORES_BASE a, PELICULAS_BASE p, ACTUACION_BASE act
+where a.OID = act.ACTOR and p.OID = act.PELI and a.SEXO = 'H' and p.TITULO like '%Empire%';
+select * from table(dbms_xplan.display);
+
+--Plan hash value: 2991472254
+ 
+----------------------------------------------------------------------------------------
+--| Id  | Operation           | Name           | Rows  | Bytes | Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------
+--|   0 | SELECT STATEMENT    |                |    92 | 39468 |   223   (1)| 00:00:01 |
+--|*  1 |  HASH JOIN          |                |    92 | 39468 |   223   (1)| 00:00:01 |
+--|*  2 |   TABLE ACCESS FULL | ACTORES_BASE   |  1382 |   145K|    53   (0)| 00:00:01 |
+--|*  3 |   HASH JOIN         |                |   748 |   234K|   169   (0)| 00:00:01 |
+--|*  4 |    TABLE ACCESS FULL| PELICULAS_BASE |   563 |   115K|    98   (0)| 00:00:01 |
+--|   5 |    TABLE ACCESS FULL| ACTUACION_BASE | 14964 |  1622K|    71   (0)| 00:00:01 |
+----------------------------------------------------------------------------------------
+ 
+--Predicate Information (identified by operation id):
+-----------------------------------------------------
+ 
+--   1 - access("A"."OID"="ACT"."ACTOR")
+--   2 - filter("A"."SEXO"='H')
+--   3 - access("P"."OID"="ACT"."PELI")
+--   4 - filter("P"."TITULO" LIKE '%Empire%')
+ 
+--Note
+-------
+--   - this is an adaptive plan
+
+--para la segunda consulta se reduce drasticamente el coste (de 223 a 9) ya que Lost% al empezar por una letra el optimizador encuentra la ruta mas rapida y cruza las tablas eficientemente, mientras que la tercera consulta al tener el filtro de %Empire% el optimizador al no reconocer el caracter % no sabe por donde empezar a buscar en el arbol por tanto hace un escaneo completo
+
+--por ultimo borramos las tablas intermedias
+drop table ACTORES_BASE;
+drop table PELICULAS_BASE;
+drop table ACTUACION_BASE;
 
 
 

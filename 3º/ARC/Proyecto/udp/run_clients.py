@@ -12,14 +12,14 @@ import time
 import resource
 import signal
 
-from client import SimulationClient
-from protocol import identifier, validate_configuration
-from runtime import (Counters, RateLimiter, RetryPolicy, add_common_arguments,
+from core.client import SimulationClient
+from core.protocol import identifier, validate_configuration
+from core.runtime import (Counters, RateLimiter, RetryPolicy, add_common_arguments,
     default_server_result, percentiles, policy_from, positive, write_json)
-from distributed_config import RunManifest
-from remote_control import GeneratorControl, validate_certificate
-from parallel_runtime import udp_snmp, runtime_probe, key_values
-from observability import memory_accounting
+from core.distributed_config import RunManifest
+from core.remote_control import GeneratorControl, validate_certificate
+from core.parallel_runtime import udp_snmp, runtime_probe, key_values
+from core.observability import memory_accounting
 
 
 class ClientGenerator:
@@ -31,7 +31,7 @@ class ClientGenerator:
                  receive_buffer=64 * 1024, send_buffer=64 * 1024,
                  benchmark=False, verbose=False, client_factory=SimulationClient,
                  manifest=None, completion_mode=None, registration_rate=None, control_wrapper=None,
-                 observe=False, export_samples=False):
+                 observe=False, export_samples=False, demo=False):
         validate_configuration(num_clients, neighbors, iterations)
         positive(timeout, "timeout")
         positive(deadline, "deadline")
@@ -70,6 +70,7 @@ class ClientGenerator:
         self.request_limiter, self.retry_limiter = RateLimiter(request_rate,observe), RateLimiter(retry_rate,observe)
         self.registration_limiter = RateLimiter(registration_rate,observe) if registration_rate is not None else None
         self.observe, self.export_samples = observe, export_samples
+        self.demo, self.demo_writer = demo, None
         self.observations = []
         self.cpu_initial = key_values('/sys/fs/cgroup/cpu.stat') if observe else {}
         self.load = dict(request_rate=request_rate, registration_rate=registration_rate, retry_rate=retry_rate,
@@ -97,6 +98,7 @@ class ClientGenerator:
 
     async def _monitor(self):
         loop = asyncio.get_running_loop()
+        last_demo = 0.
         while True:
             expected = loop.time() + .1
             await asyncio.sleep(.1)
@@ -104,6 +106,9 @@ class ClientGenerator:
             self.loop_lag_max = max(self.loop_lag_max, lag)
             self.loop_lag_sum += lag
             self.loop_lag_samples += 1
+            if self.demo_writer is not None and loop.time()-last_demo>=1:
+                await self.demo_writer.progress(self.clients)
+                last_demo=loop.time()
             if self.observe:
                 usage=resource.getrusage(resource.RUSAGE_SELF)
                 self.observations.append(dict(at=loop.time(),lag_seconds=lag,
@@ -158,6 +163,11 @@ class ClientGenerator:
             position_window=self.position_window, registration_window=self.registration_window,
             local_host=self.local_host, receive_buffer=self.receive_buffer,
             send_buffer=self.send_buffer, verbose=self.verbose) for _ in range(self.local_n)]
+        if self.demo:
+            from demo.events import EventWriter
+            self.demo_writer = EventWriter(self.n, self.v, self.generator_id)
+            for client in self.clients:
+                client.demo_candidate = self.demo_writer
         self.tasks = [asyncio.create_task(client.run(keep_open=True)) for client in self.clients]
         for completed in asyncio.as_completed(self.tasks):
             if not await completed:
@@ -197,7 +207,11 @@ class ClientGenerator:
             if self.controller:
                 await self.controller.close()
             self.finished_at = time.perf_counter()
+            if self.demo_writer is not None:
+                self.demo_writer.close()  # restaurar stdout antes del informe final
             self.result = self.report()
+            if self.demo_writer is not None:
+                self.result['demo_observation'] = self.demo_writer.report()
             if self.result_path:
                 write_json(self.result_path, self.result)
         return self.success
@@ -282,6 +296,7 @@ def parse_args(argv=None):
     parser.add_argument('--completion-mode', choices=('remote', 'local'))
     parser.add_argument('--observe',action='store_true')
     parser.add_argument('--export-samples',action='store_true')
+    parser.add_argument('--demo', action='store_true', help='muestra rotatoria acotada de clientes reales')
     parser.add_argument("--generator-id", default="generador-1")
     parser.add_argument("--local-host", default="0.0.0.0")
     parser.add_argument("--timeout", type=float, default=60, help="límite por fase/operación")
@@ -335,7 +350,7 @@ def main(argv=None):
                 session_id=args.session, server_result=args.server_result, result_path=args.result,
                 local_clients=args.local_clients, manifest=manifest, completion_mode=args.completion_mode,
                 registration_rate=args.registration_rate,
-                observe=args.observe,export_samples=args.export_samples,
+                observe=args.observe,export_samples=args.export_samples,demo=args.demo,
                 generator_id=args.generator_id, local_host=args.local_host, timeout=args.timeout,
                 deadline=args.deadline, policy=policy_from(args), request_rate=args.request_rate,
                 retry_rate=args.retry_rate, position_window=args.position_window,

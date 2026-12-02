@@ -2,7 +2,7 @@
 #include "heuristic.h"
 
 // This is a global variable, since it might have to be used by heuristic, too.
-unsigned chosen_depth=2;
+unsigned chosen_depth=5;
 
 int main(int argc,char *argv[])
 {
@@ -24,7 +24,7 @@ int main(int argc,char *argv[])
 
 
  // By conventions, Alice starts the game.
- Player pl=Hector;
+ Player pl=Daniel;
 
  // Temporary variables used inside the loop.
  Move mv;

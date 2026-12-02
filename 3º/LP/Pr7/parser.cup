@@ -1,0 +1,417 @@
+import java_cup.runtime.*;
+import java.io.*;
+import java.util.*;
+
+action code {:
+    // ------------------------------------------------------------------
+    // Informacion que viaja con cada "expr": donde esta su valor.
+    //   CONST : es una constante conocida (no ocupa registro hasta que haga falta)
+    //   REG   : esta en un registro ($sN de una variable, o $tN temporal)
+    //   MEM   : esta en memoria (variable sin registro, o temporal "volcado")
+    // ------------------------------------------------------------------
+    public static class ExprInfo {
+        public static final int CONST = 0, REG = 1, MEM = 2;
+        public int tipo;
+        public int valor;          // CONST
+        public String regNombre;   // REG
+        public int idx = -1;       // REG temporal: indice 0..9 de $t0..$t9
+        public boolean propio;     // true: temporal nuestro (hay que liberarlo)
+        public String loc;         // MEM
+        public String texto;       // solo para los comentarios del .asm
+        public int orden;          // antiguedad (para elegir que volcar a memoria)
+        public int defLinea = -1;  // linea que calcula el valor (para optimizar la asignacion)
+
+        public ExprInfo(String texto) { this.texto = texto; }
+
+        public static ExprInfo constante(int v, String texto) {
+            ExprInfo e = new ExprInfo(texto);
+            e.tipo = CONST;
+            e.valor = v;
+            return e;
+        }
+        public static ExprInfo enRegistro(String reg, String texto) {   // variable en $sN
+            ExprInfo e = new ExprInfo(texto);
+            e.tipo = REG;
+            e.regNombre = reg;
+            return e;
+        }
+        public static ExprInfo enMemoria(String loc, String texto) {    // variable en memoria
+            ExprInfo e = new ExprInfo(texto);
+            e.tipo = MEM;
+            e.loc = loc;
+            return e;
+        }
+    }
+
+    // ---------------- Estado del generador ----------------
+    public static final int NUM_S = 8;    // $s0..$s7: registros para variables
+    public static final int NUM_T = 10;   // $t0..$t9: registros para temporales
+
+    public static LinkedHashMap<String, String> ubicacion = new LinkedHashMap<String, String>(); // variable -> "$s2" o "var_x"
+    public static ArrayList<String> autoDeclaradas = new ArrayList<String>(); // variables usadas sin definir
+    public static ArrayList<String> lineas = new ArrayList<String>();
+    public static ExprInfo[] duenyos = new ExprInfo[NUM_T];  // quien ocupa cada $tN
+    public static int siguienteS = 0;
+    public static int ordenGlobal = 0;
+    public static int numVolcados = 0;     // huecos usados en memoria por falta de registros
+    public static int contadorEtiquetas = 0;
+
+    public static void emit(String ins) { lineas.add("    " + ins); }
+    public static void etiqueta(String et) { lineas.add(et + ":"); }
+
+    // ---------------- Variables ----------------
+    // Las 8 primeras variables viven en $s0..$s7; el resto en memoria.
+    public static void definir(String nombre) {
+        if (!ubicacion.containsKey(nombre)) {
+            if (siguienteS < NUM_S) {
+                ubicacion.put(nombre, "$s" + siguienteS);
+                siguienteS++;
+            } else {
+                ubicacion.put(nombre, "var_" + nombre);
+            }
+        }
+    }
+
+    public static void comprobarDefinido(String nombre, int linea) {
+        if (!ubicacion.containsKey(nombre)) {
+            System.err.println("Error en linea " + linea + ": la variable '" + nombre + "' no ha sido definida");
+            definir(nombre);               // se declara a 0 para que el ensamblador siga siendo valido
+            autoDeclaradas.add(nombre);
+        }
+    }
+
+    // ---------------- Registros temporales ----------------
+    // Reserva un $tN para "d". Si no queda ninguno libre, vuelca a memoria el
+    // temporal mas antiguo que no este protegido (unico caso en que se usa memoria).
+    public static void pedirReg(ExprInfo d, ExprInfo... prot) {
+        int idx = -1;
+        for (int i = 0; i < NUM_T; i++) {
+            if (duenyos[i] == null) { idx = i; break; }
+        }
+        if (idx < 0) {
+            int mejor = -1;
+            for (int i = 0; i < NUM_T; i++) {
+                boolean protegido = false;
+                for (ExprInfo q : prot) { if (q == duenyos[i]) protegido = true; }
+                if (!protegido && (mejor < 0 || duenyos[i].orden < duenyos[mejor].orden)) mejor = i;
+            }
+            ExprInfo v = duenyos[mejor];
+            String loc = "volcado+" + (numVolcados * 4);
+            numVolcados++;
+            emit("sw   " + v.regNombre + ", " + loc + "  # sin registros libres: se guarda en memoria");
+            v.tipo = ExprInfo.MEM;
+            v.loc = loc;
+            v.regNombre = null;
+            v.idx = -1;
+            duenyos[mejor] = null;
+            idx = mejor;
+        }
+        d.tipo = ExprInfo.REG;
+        d.idx = idx;
+        d.regNombre = "$t" + idx;
+        d.propio = true;
+        d.loc = null;
+        d.orden = ordenGlobal++;
+        duenyos[idx] = d;
+    }
+
+    public static void liberar(ExprInfo e) {
+        if (e != null && e.tipo == ExprInfo.REG && e.propio && e.idx >= 0 && duenyos[e.idx] == e) {
+            duenyos[e.idx] = null;
+        }
+    }
+
+    // Garantiza que "e" esta en un registro y devuelve su nombre.
+    public static String aReg(ExprInfo e, ExprInfo... prot) {
+        if (e.tipo == ExprInfo.REG) return e.regNombre;
+        if (e.tipo == ExprInfo.CONST) {
+            int v = e.valor;
+            pedirReg(e, prot);
+            emit("li   " + e.regNombre + ", " + v);
+        } else {
+            String loc = e.loc;
+            pedirReg(e, prot);
+            emit("lw   " + e.regNombre + ", " + loc);
+        }
+        e.defLinea = lineas.size() - 1;
+        return e.regNombre;
+    }
+
+    // El resultado "r" reutiliza el registro de un operando que ya era temporal
+    // (y libera el otro); si ninguno lo era, se pide un registro nuevo.
+    public static void destino(ExprInfo r, ExprInfo e1, ExprInfo e2) {
+        ExprInfo origen = null, otro = null;
+        if (e1.tipo == ExprInfo.REG && e1.propio) { origen = e1; otro = e2; }
+        else if (e2 != null && e2.tipo == ExprInfo.REG && e2.propio) { origen = e2; otro = e1; }
+        if (origen != null) {
+            int idx = origen.idx;
+            r.tipo = ExprInfo.REG;
+            r.idx = idx;
+            r.regNombre = origen.regNombre;
+            r.propio = true;
+            r.orden = ordenGlobal++;
+            duenyos[idx] = r;
+            origen.idx = -1;
+            liberar(otro);
+        } else {
+            pedirReg(r, e1, e2);
+        }
+    }
+
+    public static boolean cabe16(int v) { return v >= -32768 && v <= 32767; }
+
+    // ---------------- Operaciones ----------------
+    public static ExprInfo combinar(ExprInfo e1, ExprInfo e2, String op, String simbolo) {
+        ExprInfo r = new ExprInfo("(" + e1.texto + " " + simbolo + " " + e2.texto + ")");
+        boolean esAdd = op.equals("add"), esSub = op.equals("sub");
+
+        if ((esAdd || esSub) && e1.tipo != ExprInfo.CONST && e2.tipo == ExprInfo.CONST
+                && cabe16(esAdd ? e2.valor : -e2.valor)) {
+            // registro +/- constante: una sola instruccion con inmediato
+            String a = aReg(e1, e2);
+            destino(r, e1, e2);
+            emit("addi " + r.regNombre + ", " + a + ", " + (esAdd ? e2.valor : -e2.valor) + "  # " + r.texto);
+        } else if (esAdd && e1.tipo == ExprInfo.CONST && e2.tipo != ExprInfo.CONST && cabe16(e1.valor)) {
+            String b = aReg(e2, e1);
+            destino(r, e2, e1);
+            emit("addi " + r.regNombre + ", " + b + ", " + e1.valor + "  # " + r.texto);
+        } else {
+            String a = aReg(e1, e2);
+            String b = aReg(e2, e1);
+            destino(r, e1, e2);
+            if (op.equals("div")) {
+                emit("div  " + a + ", " + b + "  # " + r.texto);
+                emit("mflo " + r.regNombre);
+            } else {
+                emit(op + "  " + r.regNombre + ", " + a + ", " + b + "  # " + r.texto);
+            }
+        }
+        r.defLinea = lineas.size() - 1;
+        return r;
+    }
+
+    public static ExprInfo negar(ExprInfo e) {
+        if (e.tipo == ExprInfo.CONST) {
+            return ExprInfo.constante(-e.valor, "-" + e.texto);   // literal negativo
+        }
+        ExprInfo r = new ExprInfo("-" + e.texto);
+        String a = aReg(e);
+        destino(r, e, null);
+        emit("sub  " + r.regNombre + ", $zero, " + a + "  # menos unario");
+        r.defLinea = lineas.size() - 1;
+        return r;
+    }
+
+    // base ^ exponente  ->  bucle:  r = 1; mientras (n > 0) { r = r * base; n = n - 1; }
+    // (si el exponente es 0 el resultado es 1; los exponentes negativos no estan
+    // definidos en enteros y tambien dan 1)
+    public static ExprInfo potencia(ExprInfo e1, ExprInfo e2) {
+        ExprInfo r = new ExprInfo("(" + e1.texto + " ^ " + e2.texto + ")");
+        int n = ++contadorEtiquetas;
+        String base = aReg(e1, e2);
+
+        ExprInfo cnt;   // contador del bucle (se va decrementando)
+        if (e2.tipo == ExprInfo.CONST) {
+            cnt = new ExprInfo("");
+            pedirReg(cnt, e1, e2);
+            emit("li   " + cnt.regNombre + ", " + e2.valor + "  # contador = exponente");
+        } else if (e2.tipo == ExprInfo.MEM) {
+            aReg(e2, e1);               // se carga en un temporal propio
+            cnt = e2;
+        } else if (e2.propio) {
+            cnt = e2;                   // ya es un temporal nuestro: lo consumimos
+        } else {
+            cnt = new ExprInfo("");     // variable en $sN: no se puede modificar, se copia
+            pedirReg(cnt, e1, e2);
+            emit("move " + cnt.regNombre + ", " + e2.regNombre + "  # contador = exponente");
+        }
+
+        pedirReg(r, e1, cnt);
+        String R = r.regNombre, C = cnt.regNombre;
+        emit("li   " + R + ", 1  # " + r.texto + ": resultado = 1");
+        etiqueta("pot_" + n);
+        emit("blez " + C + ", fin_pot_" + n + "  # mientras contador > 0");
+        emit("mul  " + R + ", " + R + ", " + base + "  # resultado = resultado * base");
+        emit("addi " + C + ", " + C + ", -1  # contador = contador - 1");
+        emit("j    pot_" + n);
+        etiqueta("fin_pot_" + n);
+
+        liberar(e1);
+        liberar(cnt);
+        r.defLinea = -1;
+        return r;
+    }
+
+    // ---------------- Instrucciones ----------------
+    public static void generarLeer(String nombre) {
+        String u = ubicacion.get(nombre);
+        emit("# leer valor para " + nombre);
+        emit("li   $v0, 5  # cargar la llamada de lectura en v0");
+        emit("syscall      # hacer la llamada al sistema");
+        if (u.startsWith("$")) emit("move " + u + ", $v0");
+        else emit("sw   $v0, " + u);
+    }
+
+    public static void generarMostrar(String nombre) {
+        String u = ubicacion.get(nombre);
+        emit("# Mostrar el valor de " + nombre + " en la consola");
+        if (u.startsWith("$")) emit("move $a0, " + u + "  # cargar en a0");
+        else emit("lw   $a0, " + u + "  # cargar en a0");
+        emit("li   $v0, 1  # cargar la llamada de escritura en v0");
+        emit("syscall      # hacer la llamada al sistema");
+    }
+
+    public static void generarAsignacion(String nombre, ExprInfo e) {
+        String u = ubicacion.get(nombre);
+        boolean enReg = u.startsWith("$");
+        emit("# " + nombre + " <- " + e.texto);
+        if (enReg) {
+            if (e.tipo == ExprInfo.CONST) {
+                emit("li   " + u + ", " + e.valor);
+            } else if (e.tipo == ExprInfo.MEM) {
+                emit("lw   " + u + ", " + e.loc);
+            } else if (e.propio && e.defLinea == lineas.size() - 1 && e.defLinea >= 0) {
+                // el ultimo calculo escribe directamente en la variable (sin "move")
+                String l = lineas.get(e.defLinea);
+                lineas.set(e.defLinea, l.replaceFirst(java.util.regex.Pattern.quote(e.regNombre), u));
+            } else if (!e.regNombre.equals(u)) {
+                emit("move " + u + ", " + e.regNombre);
+            }
+        } else {
+            String a = aReg(e);
+            emit("sw   " + a + ", " + u);
+        }
+        liberar(e);
+    }
+
+    public static void imprimirCodigoCompleto() {
+        StringBuilder out = new StringBuilder();
+        out.append(".text\n");
+        out.append("main:\n");
+        for (String v : autoDeclaradas) {            // variables usadas sin definir: valen 0
+            String u = ubicacion.get(v);
+            if (u.startsWith("$")) out.append("    li   ").append(u).append(", 0  # variable ").append(v).append(" sin definir\n");
+        }
+        for (String l : lineas) out.append(l).append("\n");
+        out.append("    li   $v0, 10  # codigo de salida\n");
+        out.append("    syscall\n");
+        out.append("# DATA AREA\n");
+        out.append(".data\n");
+        for (String v : ubicacion.keySet()) {
+            String u = ubicacion.get(v);
+            if (!u.startsWith("$")) out.append(u).append(": .word 0  # Reserva para variable ").append(v).append(" (no cabe en registros)\n");
+        }
+        if (numVolcados > 0) {
+            out.append("volcado: .space ").append(numVolcados * 4).append("  # ").append(numVolcados).append(" temporales guardados en memoria\n");
+        }
+        System.out.print(out.toString());
+    }
+:};
+
+parser code {:
+    public static void main(String[] arg){
+        if (arg.length!=1)
+          System.out.println("Debe dar el nombre del fichero de entrada como parametro");
+        else
+        {
+            String fileName=arg[0];
+            LexicalAnalyzerMIPS miAnalizadorLexico=null;
+            parser parserObj=null;
+            Symbol x=null;
+
+            try{
+              miAnalizadorLexico =
+                new LexicalAnalyzerMIPS(new InputStreamReader(new FileInputStream(fileName)));
+
+            } catch (IOException e){
+              System.err.println("Fichero de entrada \""+fileName+"\" no encontrado");
+              System.exit(0);
+            }
+            try{
+                parserObj = new parser(miAnalizadorLexico);
+                x=parserObj.parse();
+                CUP$parser$actions.imprimirCodigoCompleto();
+            } catch (Exception e) {
+                e.printStackTrace(System.err);
+                System.exit(0);
+            }
+        } // end else
+    }
+
+    public void syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis en la linea " + (s.left + 1));
+    }
+
+    public void unrecovered_syntax_error(Symbol s) {
+        System.err.println("Error de sintaxis irrecuperable en la linea " + (s.left + 1));
+        System.exit(1);
+    }
+:};
+
+/* Terminales */
+terminal LEER, MOSTRAR, PYC, ASIGNA, SUMA, RESTA, MULT, DIVI, POT, PARABRE, PARCIERRA, UMINUS;
+terminal String ID;
+terminal Integer NUM;
+
+/* No terminales */
+non terminal programa, listaInstrucciones;
+non terminal String instruccion;
+non terminal CUP$parser$actions.ExprInfo expr;
+
+/* De menor a mayor precedencia. El menos unario va despues de ^ (se aplica antes),
+   y ^ es asociativo por la derecha: 2^3^2 = 2^(3^2) */
+precedence left SUMA, RESTA;
+precedence left MULT, DIVI;
+precedence right POT;
+precedence left UMINUS;
+
+/* Gramatica */
+
+programa ::= listaInstrucciones
+           ;
+
+listaInstrucciones ::= listaInstrucciones instruccion
+                      | instruccion
+                      ;
+
+instruccion ::= LEER ID:nombre PYC
+                {: definir(nombre); generarLeer(nombre); RESULT = nombre; :}
+              |
+                MOSTRAR ID:nombre PYC
+                {: comprobarDefinido(nombre, nombreleft + 1); generarMostrar(nombre); RESULT = nombre; :}
+              |
+                ID:nombre ASIGNA expr:e PYC
+                {: definir(nombre); generarAsignacion(nombre, e); RESULT = nombre; :}
+              ;
+
+expr ::= expr:e1 SUMA expr:e2
+         {: RESULT = combinar(e1, e2, "add", "+"); :}
+       |
+         expr:e1 RESTA expr:e2
+         {: RESULT = combinar(e1, e2, "sub", "-"); :}
+       |
+         expr:e1 MULT expr:e2
+         {: RESULT = combinar(e1, e2, "mul", "*"); :}
+       |
+         expr:e1 DIVI expr:e2
+         {: RESULT = combinar(e1, e2, "div", "/"); :}
+       |
+         expr:e1 POT expr:e2
+         {: RESULT = potencia(e1, e2); :}
+       |
+         RESTA expr:e
+         {: RESULT = negar(e); :}
+         %prec UMINUS
+       |
+         PARABRE expr:e PARCIERRA
+         {: RESULT = e; :}
+       |
+         ID:nombre
+         {: comprobarDefinido(nombre, nombreleft + 1);
+            String u = ubicacion.get(nombre);
+            RESULT = u.startsWith("$") ? CUP$parser$actions.ExprInfo.enRegistro(u, nombre)
+                                       : CUP$parser$actions.ExprInfo.enMemoria(u, nombre); :}
+       |
+         NUM:valor
+         {: RESULT = CUP$parser$actions.ExprInfo.constante(valor.intValue(), String.valueOf(valor)); :}
+       ;
